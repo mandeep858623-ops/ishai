@@ -64,28 +64,44 @@ export class YouTubeClientError extends Error {
 
 export function extractYouTubeVideoId(input: string): string | null {
   const trimmed = (input || '').trim();
+  console.log('[YouTubeService] extractYouTubeVideoId input raw:', JSON.stringify(input), 'trimmed:', JSON.stringify(trimmed));
   if (!trimmed) return null;
-  if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) return trimmed;
+  if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) {
+    console.log('[YouTubeService] Match standalone 11-char ID:', trimmed);
+    return trimmed;
+  }
 
   try {
     const normalized = trimmed.startsWith('http') ? trimmed : `https://${trimmed}`;
     const url = new URL(normalized);
     const host = url.hostname.toLowerCase();
+    console.log('[YouTubeService] Parsed URL host:', host, 'pathname:', url.pathname, 'searchParams v:', url.searchParams.get('v'));
+
     if (host.includes('youtu.be')) {
       const candidate = url.pathname.replace(/^\/+/, '').split('/')[0];
-      return /^[a-zA-Z0-9_-]{11}$/.test(candidate) ? candidate : null;
+      const valid = /^[a-zA-Z0-9_-]{11}$/.test(candidate) ? candidate : null;
+      console.log('[YouTubeService] youtu.be candidate:', candidate, 'valid:', valid);
+      return valid;
     }
     if (host.includes('youtube.com') || host.includes('youtube-nocookie.com')) {
       const v = url.searchParams.get('v');
-      if (v && /^[a-zA-Z0-9_-]{11}$/.test(v)) return v;
+      if (v && /^[a-zA-Z0-9_-]{11}$/.test(v)) {
+        console.log('[YouTubeService] youtube.com watch v parameter:', v);
+        return v;
+      }
       const parts = url.pathname.split('/').filter(Boolean);
       if (parts.length >= 2 && ['embed', 'shorts', 'live', 'v'].includes(parts[0])) {
-        return /^[a-zA-Z0-9_-]{11}$/.test(parts[1]) ? parts[1] : null;
+        const candidate = parts[1];
+        const valid = /^[a-zA-Z0-9_-]{11}$/.test(candidate) ? candidate : null;
+        console.log('[YouTubeService] youtube.com path segment candidate:', parts[0], candidate, 'valid:', valid);
+        return valid;
       }
     }
-  } catch {
+  } catch (err: any) {
+    console.warn('[YouTubeService] extractYouTubeVideoId URL parse exception:', err?.message);
     return null;
   }
+  console.log('[YouTubeService] extractYouTubeVideoId found no valid ID for:', trimmed);
   return null;
 }
 

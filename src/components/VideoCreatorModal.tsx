@@ -898,25 +898,34 @@ export const YouTubePlayerModal: React.FC<YouTubePlayerModalProps> = ({
               <div className={`rounded-2xl border overflow-hidden ${bgSurface}`}>
                 <div ref={playerStageRef} className="relative w-full aspect-video bg-black">
                   {iframeApiFallback ? (
-                    <iframe
-                      key={currentVideo.id}
-                      id={`ishai-yt-iframe-${currentVideo.id}`}
-                      src={`https://www.youtube.com/embed/${encodeURIComponent(
+                    (() => {
+                      const finalIframeSrc = `https://www.youtube.com/embed/${encodeURIComponent(
                         currentVideo.id
                       )}?enablejsapi=1&autoplay=${autoplayOnLoad ? 1 : 0}&controls=1&fs=1&rel=0&modestbranding=1&playsinline=1${
                         typeof window !== 'undefined' && window.location.origin.startsWith('http')
                           ? `&origin=${encodeURIComponent(window.location.origin)}`
                           : ''
-                      }`}
-                      title={currentVideo.title}
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
-                      allowFullScreen
-                      referrerPolicy="strict-origin-when-cross-origin"
-                      onLoad={() => setPlayerReady(true)}
-                      className="w-full h-full border-0"
-                    />
+                      }`;
+                      console.log('[ISHAI YouTube Player] Rendering fallback iframe with detected video ID:', currentVideo.id, 'Final src URL:', finalIframeSrc);
+                      return (
+                        <iframe
+                          key={currentVideo.id}
+                          id={`ishai-yt-iframe-${currentVideo.id}`}
+                          src={finalIframeSrc}
+                          title={currentVideo.title}
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+                          allowFullScreen
+                          referrerPolicy="strict-origin-when-cross-origin"
+                          onLoad={() => setPlayerReady(true)}
+                          className="w-full h-full border-0"
+                        />
+                      );
+                    })()
                   ) : (
-                    <div ref={playerHostRef} className="w-full h-full" />
+                    (() => {
+                      console.log('[ISHAI YouTube Player] Rendering official YT.Player host container for video ID:', currentVideo.id);
+                      return <div ref={playerHostRef} className="w-full h-full" />;
+                    })()
                   )}
 
                   {!playerReady && !playerError && (
