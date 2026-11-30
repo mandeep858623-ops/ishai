@@ -78,6 +78,7 @@ import {
   PhoneCall,
   Maximize,
   Minimize,
+  QrCode,
 } from 'lucide-react';
 
 import {
@@ -93,6 +94,8 @@ import { AICoreModal } from './components/AICoreModal';
 import { WiFiVaultModal } from './components/WiFiVaultModal';
 import { ImageCreatorModal } from './components/ImageCreatorModal';
 import { VideoCreatorModal } from './components/VideoCreatorModal';
+import { PdfMasterModal } from './components/pdfMaster/PdfMasterModal';
+import { QrStudioModal } from './components/qrStudio/QrStudioModal';
 import { MusicPlayerModal } from './components/MusicPlayerModal';
 import { ResearchModal } from './components/ResearchModal';
 import { SmartPlannerModal } from './components/SmartPlannerModal';
@@ -336,6 +339,8 @@ export default function App() {
     | 'AI_CODER'
     | 'LANGUAGE_STUDIO'
     | 'DOC_PPT_MAKER'
+    | 'PDF_MASTER'
+    | 'QR_STUDIO'
     | 'STUDY_GENIUS'
     | 'DATA_ANALYST'
     | 'WORKFLOW_AUTOMATOR'
@@ -915,6 +920,24 @@ export default function App() {
     }
     writeLog(`📄 Document & PPT Maker online: Mode [${tool.toUpperCase()}]. Genuine DOCX, PPTX, and PDF generators active.`, 'INTELLIGENCE');
     setActiveModal('DOC_PPT_MAKER');
+  };
+
+  const f_pdf_master = () => {
+    soundEngine.playClick();
+    if (!audioMuted) {
+      speakText('ISHAI PDF Master workspace initialized.', voiceGender);
+    }
+    writeLog('📑 ISHAI PDF Master workspace initialized. Private in-browser PDF editor, reader, merger, splitter, signer & OCR online.', 'INTELLIGENCE');
+    setActiveModal('PDF_MASTER');
+  };
+
+  const f_qr_studio = () => {
+    soundEngine.playClick();
+    if (!audioMuted) {
+      speakText('ISHAI QR Studio initialized.', voiceGender);
+    }
+    writeLog('📱 ISHAI QR Studio initialized. Private in-browser QR generator, customizer, live camera scanner, and library online.', 'INTELLIGENCE');
+    setActiveModal('QR_STUDIO');
   };
 
   const f_study_genius = (tool: StudyToolType = 'upload') => {
@@ -1641,6 +1664,28 @@ export default function App() {
       f_doc_ppt_maker('document');
     } else if (lower === 'ppt' || lower === 'presentation' || lower === 'slides' || lower === 'slide' || lower === 'powerpoint') {
       f_doc_ppt_maker('presentation');
+    } else if (
+      lower === 'pdf master' ||
+      lower === 'pdfmaster' ||
+      lower === 'pdf editor' ||
+      lower === 'merge pdf' ||
+      lower === 'split pdf' ||
+      lower === 'compress pdf' ||
+      lower === 'sign pdf' ||
+      lower === 'annotate pdf'
+    ) {
+      f_pdf_master();
+    } else if (
+      lower === 'qr' ||
+      lower === 'qr studio' ||
+      lower === 'qrstudio' ||
+      lower === 'qr code' ||
+      lower === 'qrcode' ||
+      lower === 'qr scanner' ||
+      lower === 'scan qr' ||
+      lower === 'generate qr'
+    ) {
+      f_qr_studio();
     } else if (lower === 'pdf' || lower === 'pdf maker') {
       f_doc_ppt_maker('pdf');
     } else if (lower === 'resume' || lower === 'cv' || lower === 'resume maker') {
@@ -1799,6 +1844,8 @@ export default function App() {
 
   // Tools manifest
   const tools = useMemo(() => [
+    { name: '📑 PDF MASTER', cmd: f_pdf_master, icon: FileText },
+    { name: '📱 QR STUDIO', cmd: f_qr_studio, icon: QrCode },
     { name: '🎙️ VOICE RECORDER', cmd: f_voice_recorder, icon: Mic },
     { name: '🛠️ 3D MECHANICAL LAB', cmd: f_3d_lab, icon: Box },
     { name: '🎨 WHITEBOARD', cmd: f_whiteboard, icon: Palette },
@@ -1871,7 +1918,7 @@ export default function App() {
     { name: '🛡️ ETHICAL HACKER', cmd: f_cyber, icon: ShieldAlert },
     { name: '💬 WHATSAPP', cmd: f_whatsapp, icon: MessageCircle },
     { name: '📞 VOICE CALL', cmd: () => f_voice_call('Friend', 'voice'), icon: PhoneCall },
-  ], [f_cityverse, f_holo_ai, f_3d_lab, f_voice_recorder, f_gmail, f_space, f_ai_image_studio, f_ai, f_research, f_planner, f_ai_coder, f_image_creator, f_video_creator, f_ai_video_editor, f_music_player, f_doc_ppt_maker, f_study_genius, f_data_analyst, f_workflow_automator, f_focus_studio, f_universal_tv_remote, f_screen_companion, f_say, f_crack, f_contacts, f_wifi, f_clean, f_memory_vault, f_tasks, f_health, f_weather, f_news, f_ludo, f_hang, f_guess, f_boom, f_bat, f_matrix, f_reboot, f_clock, f_passgen, f_ip, f_note, f_scan, f_search, f_calc, f_ports, f_fire, f_whatif, f_game2, f_cpu, f_cal, f_reg, f_speed, f_loc, f_crypto, f_backup, f_empty, f_boost, f_stealth, f_stocks, f_audio, f_language_studio, f_maps, f_camera, f_lensx, f_cyber, f_whatsapp, f_voice_call]);
+  ], [f_pdf_master, f_qr_studio, f_cityverse, f_holo_ai, f_3d_lab, f_voice_recorder, f_gmail, f_space, f_ai_image_studio, f_ai, f_research, f_planner, f_ai_coder, f_image_creator, f_video_creator, f_ai_video_editor, f_music_player, f_doc_ppt_maker, f_study_genius, f_data_analyst, f_workflow_automator, f_focus_studio, f_universal_tv_remote, f_screen_companion, f_say, f_crack, f_contacts, f_wifi, f_clean, f_memory_vault, f_tasks, f_health, f_weather, f_news, f_ludo, f_hang, f_guess, f_boom, f_bat, f_matrix, f_reboot, f_clock, f_passgen, f_ip, f_note, f_scan, f_search, f_calc, f_ports, f_fire, f_whatif, f_game2, f_cpu, f_cal, f_reg, f_speed, f_loc, f_crypto, f_backup, f_empty, f_boost, f_stealth, f_stocks, f_audio, f_language_studio, f_maps, f_camera, f_lensx, f_cyber, f_whatsapp, f_voice_call]);
 
 
   const onExecuteVoiceAction = useCallback((action: string, params: any) => {
@@ -2317,6 +2364,22 @@ export default function App() {
           >
             <span className={`w-2 h-2 rounded-full ${voiceAssistantActive ? 'bg-black animate-ping' : 'bg-emerald-400 animate-pulse'}`} />
             <span>{voiceAssistantActive ? '🎙️ VOICE CENTER ACTIVE' : '🎙️ HEY ISHAI'}</span>
+          </button>
+
+          <button
+            onClick={() => f_pdf_master()}
+            className="bg-blue-600 border border-blue-300 hover:bg-blue-500 text-white font-extrabold px-3 py-1 rounded text-[10px] sm:text-[11px] transition-all shadow-[0_0_14px_rgba(59,130,246,0.5)] flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+            title="Launch ISHAI PDF Master - Complete Professional PDF Workspace"
+          >
+            <span>📑 PDF MASTER</span>
+          </button>
+
+          <button
+            onClick={() => f_qr_studio()}
+            className="bg-indigo-600 border border-indigo-300 hover:bg-indigo-500 text-white font-extrabold px-3 py-1 rounded text-[10px] sm:text-[11px] transition-all shadow-[0_0_14px_rgba(99,102,241,0.5)] flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+            title="Launch ISHAI QR Studio - QR Generator, Customizer, Live Scanner & Library"
+          >
+            <span>📱 QR STUDIO</span>
           </button>
 
           <button
@@ -2957,6 +3020,26 @@ export default function App() {
           onLog={writeLog}
           voiceGender={voiceGender}
           audioActive={!audioMuted}
+          currentUserId={currentUser?.uid || null}
+          userEmail={currentUser?.email || null}
+        />
+      )}
+
+      {/* ISHAI PDF Master Modal */}
+      {activeModal === 'PDF_MASTER' && (
+        <PdfMasterModal
+          onClose={() => setActiveModal(null)}
+          onLog={writeLog}
+          currentUserId={currentUser?.uid || null}
+          userEmail={currentUser?.email || null}
+        />
+      )}
+
+      {/* ISHAI QR Studio Modal */}
+      {activeModal === 'QR_STUDIO' && (
+        <QrStudioModal
+          onClose={() => setActiveModal(null)}
+          onLog={writeLog}
           currentUserId={currentUser?.uid || null}
           userEmail={currentUser?.email || null}
         />

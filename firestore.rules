@@ -407,5 +407,38 @@ service cloud.firestore {
       allow delete: if isOwner(userId);
     }
 
+    function isValidPdfMasterRecord(data) {
+      return data.keys().hasAll(['user_id', 'documents', 'folders', 'updated_at']) &&
+             data.keys().hasOnly(['user_id', 'documents', 'folders', 'theme', 'updated_at']) &&
+             data.user_id == request.auth.uid &&
+             data.documents is list && data.documents.size() <= 200 &&
+             data.folders is list && data.folders.size() <= 50 &&
+             (data.get('theme', null) == null || data.theme in ['dark', 'light']) &&
+             data.updated_at is string && data.updated_at.size() <= 64;
+    }
+
+    match /user_pdf_master_records/{userId} {
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidPdfMasterRecord(incoming());
+      allow delete: if isOwner(userId);
+    }
+
+    function isValidQrStudioRecord(data) {
+      return data.keys().hasAll(['user_id', 'items', 'folders', 'updated_at']) &&
+             data.keys().hasOnly(['user_id', 'items', 'folders', 'downloads', 'theme', 'updated_at']) &&
+             data.user_id == request.auth.uid &&
+             data.items is list && data.items.size() <= 200 &&
+             data.folders is list && data.folders.size() <= 50 &&
+             (data.get('downloads', null) == null || (data.downloads is list && data.downloads.size() <= 100)) &&
+             (data.get('theme', null) == null || data.theme in ['dark', 'light']) &&
+             data.updated_at is string && data.updated_at.size() <= 64;
+    }
+
+    match /user_qr_studio_records/{userId} {
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidQrStudioRecord(incoming());
+      allow delete: if isOwner(userId);
+    }
+
   }
 }

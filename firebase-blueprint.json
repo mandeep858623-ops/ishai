@@ -93,6 +93,33 @@
         "updated_at": { "type": "string", "format": "date-time", "description": "Last updated timestamp" }
       },
       "required": ["user_id", "favorites", "history", "recent_searches", "updated_at"]
+    },
+    "PdfMasterRecord": {
+      "title": "PDF Master User Library Metadata",
+      "description": "Private per-user PDF Master document metadata, folders, favourites, and theme preference",
+      "type": "object",
+      "properties": {
+        "user_id": { "type": "string", "description": "Owner UID" },
+        "documents": { "type": "array", "description": "Private list of PDF document metadata entries (no binary bytes)" },
+        "folders": { "type": "array", "description": "Private list of user-created PDF folders" },
+        "theme": { "type": "string", "enum": ["dark", "light"], "description": "PDF Master UI theme preference" },
+        "updated_at": { "type": "string", "format": "date-time", "description": "Last updated timestamp" }
+      },
+      "required": ["user_id", "documents", "folders", "updated_at"]
+    },
+    "QrStudioRecord": {
+      "title": "QR Studio User Library",
+      "description": "Private per-user saved QR codes, folders, download history, and theme preference",
+      "type": "object",
+      "properties": {
+        "user_id": { "type": "string", "description": "Owner UID" },
+        "items": { "type": "array", "description": "Private list of saved QR code records" },
+        "folders": { "type": "array", "description": "Private list of QR folders" },
+        "downloads": { "type": "array", "description": "Recent QR export and download history" },
+        "theme": { "type": "string", "enum": ["dark", "light"], "description": "QR Studio UI theme preference" },
+        "updated_at": { "type": "string", "format": "date-time", "description": "Last updated timestamp" }
+      },
+      "required": ["user_id", "items", "folders", "updated_at"]
     }
   },
   "firestore": {
@@ -127,6 +154,14 @@
     "/user_youtube_records/{userId}": {
       "schema": "YouTubeRecord",
       "description": "Per-user saved YouTube favourites, watch history, and recent searches"
+    },
+    "/user_pdf_master_records/{userId}": {
+      "schema": "PdfMasterRecord",
+      "description": "Private per-user PDF Master document library metadata and folders"
+    },
+    "/user_qr_studio_records/{userId}": {
+      "schema": "QrStudioRecord",
+      "description": "Private per-user QR Studio library, folders, and download history"
     }
   }
 }

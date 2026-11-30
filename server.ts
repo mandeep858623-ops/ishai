@@ -78,7 +78,7 @@ import {
   getRelatedYouTubeVideos,
   getYouTubeSearchSuggestions,
   YouTubeServiceError,
-  YouTubeBrowseSection,
+  type YouTubeBrowseSection,
 } from './server/youtubeService';
 
 const ai = new GoogleGenAI({
@@ -2033,7 +2033,7 @@ app.get('/api/youtube/status', (_req, res) => {
   return res.json({ success: true, ...getYouTubeStatus() });
 });
 
-app.get('/api/youtube/search', async (req, res) => {
+app.get(['/api/youtube/search', '/api/youtube-search'], async (req, res) => {
   try {
     const q = String(req.query.q || '').trim();
     const maxResults = Number(req.query.maxResults || 16);

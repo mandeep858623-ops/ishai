@@ -9,6 +9,10 @@
   },
   "rewrites": [
     {
+      "source": "/api/youtube-search",
+      "destination": "/api/youtube-search"
+    },
+    {
       "source": "/api/youtube/:path*",
       "destination": "/api/youtube?__yt_path=:path*"
     },
