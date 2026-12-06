@@ -96,6 +96,7 @@ import { ImageCreatorModal } from './components/ImageCreatorModal';
 import { VideoCreatorModal } from './components/VideoCreatorModal';
 import { PdfMasterModal } from './components/pdfMaster/PdfMasterModal';
 import { QrStudioModal } from './components/qrStudio/QrStudioModal';
+import { StudifyModal } from './components/studify/StudifyModal';
 import { MusicPlayerModal } from './components/MusicPlayerModal';
 import { ResearchModal } from './components/ResearchModal';
 import { SmartPlannerModal } from './components/SmartPlannerModal';
@@ -341,6 +342,7 @@ export default function App() {
     | 'DOC_PPT_MAKER'
     | 'PDF_MASTER'
     | 'QR_STUDIO'
+    | 'STUDIFY'
     | 'STUDY_GENIUS'
     | 'DATA_ANALYST'
     | 'WORKFLOW_AUTOMATOR'
@@ -938,6 +940,15 @@ export default function App() {
     }
     writeLog('📱 ISHAI QR Studio initialized. Private in-browser QR generator, customizer, live camera scanner, and library online.', 'INTELLIGENCE');
     setActiveModal('QR_STUDIO');
+  };
+
+  const f_studify = () => {
+    soundEngine.playClick();
+    if (!audioMuted) {
+      speakText('Studify learning and examination platform initialized.', voiceGender);
+    }
+    writeLog('🎓 STUDIFY initialized. Question Paper Library, Student Workspace, Exam Predictor & Study Resources online.', 'INTELLIGENCE');
+    setActiveModal('STUDIFY');
   };
 
   const f_study_genius = (tool: StudyToolType = 'upload') => {
@@ -1686,6 +1697,16 @@ export default function App() {
       lower === 'generate qr'
     ) {
       f_qr_studio();
+    } else if (
+      lower === 'studify' ||
+      lower === 'exam predictor' ||
+      lower === 'predictor' ||
+      lower === 'pyq' ||
+      lower === 'question papers' ||
+      lower === 'question paper library' ||
+      lower === 'study workspace'
+    ) {
+      f_studify();
     } else if (lower === 'pdf' || lower === 'pdf maker') {
       f_doc_ppt_maker('pdf');
     } else if (lower === 'resume' || lower === 'cv' || lower === 'resume maker') {
@@ -1839,11 +1860,13 @@ export default function App() {
     f_fire,
     f_whatif,
     f_gmail,
-    f_voice_recorder
+    f_voice_recorder,
+    f_studify
   ]);
 
   // Tools manifest
   const tools = useMemo(() => [
+    { name: '🎓 STUDIFY', cmd: f_studify, icon: GraduationCap },
     { name: '📑 PDF MASTER', cmd: f_pdf_master, icon: FileText },
     { name: '📱 QR STUDIO', cmd: f_qr_studio, icon: QrCode },
     { name: '🎙️ VOICE RECORDER', cmd: f_voice_recorder, icon: Mic },
@@ -1918,7 +1941,7 @@ export default function App() {
     { name: '🛡️ ETHICAL HACKER', cmd: f_cyber, icon: ShieldAlert },
     { name: '💬 WHATSAPP', cmd: f_whatsapp, icon: MessageCircle },
     { name: '📞 VOICE CALL', cmd: () => f_voice_call('Friend', 'voice'), icon: PhoneCall },
-  ], [f_pdf_master, f_qr_studio, f_cityverse, f_holo_ai, f_3d_lab, f_voice_recorder, f_gmail, f_space, f_ai_image_studio, f_ai, f_research, f_planner, f_ai_coder, f_image_creator, f_video_creator, f_ai_video_editor, f_music_player, f_doc_ppt_maker, f_study_genius, f_data_analyst, f_workflow_automator, f_focus_studio, f_universal_tv_remote, f_screen_companion, f_say, f_crack, f_contacts, f_wifi, f_clean, f_memory_vault, f_tasks, f_health, f_weather, f_news, f_ludo, f_hang, f_guess, f_boom, f_bat, f_matrix, f_reboot, f_clock, f_passgen, f_ip, f_note, f_scan, f_search, f_calc, f_ports, f_fire, f_whatif, f_game2, f_cpu, f_cal, f_reg, f_speed, f_loc, f_crypto, f_backup, f_empty, f_boost, f_stealth, f_stocks, f_audio, f_language_studio, f_maps, f_camera, f_lensx, f_cyber, f_whatsapp, f_voice_call]);
+  ], [f_studify, f_pdf_master, f_qr_studio, f_cityverse, f_holo_ai, f_3d_lab, f_voice_recorder, f_gmail, f_space, f_ai_image_studio, f_ai, f_research, f_planner, f_ai_coder, f_image_creator, f_video_creator, f_ai_video_editor, f_music_player, f_doc_ppt_maker, f_study_genius, f_data_analyst, f_workflow_automator, f_focus_studio, f_universal_tv_remote, f_screen_companion, f_say, f_crack, f_contacts, f_wifi, f_clean, f_memory_vault, f_tasks, f_health, f_weather, f_news, f_ludo, f_hang, f_guess, f_boom, f_bat, f_matrix, f_reboot, f_clock, f_passgen, f_ip, f_note, f_scan, f_search, f_calc, f_ports, f_fire, f_whatif, f_game2, f_cpu, f_cal, f_reg, f_speed, f_loc, f_crypto, f_backup, f_empty, f_boost, f_stealth, f_stocks, f_audio, f_language_studio, f_maps, f_camera, f_lensx, f_cyber, f_whatsapp, f_voice_call]);
 
 
   const onExecuteVoiceAction = useCallback((action: string, params: any) => {
@@ -2383,6 +2406,15 @@ export default function App() {
           </button>
 
           <button
+            onClick={() => f_studify()}
+            className="bg-violet-600 border border-violet-300 hover:bg-violet-500 text-white font-extrabold px-3 py-1 rounded text-[10px] sm:text-[11px] transition-all shadow-[0_0_14px_rgba(139,92,246,0.5)] flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+            title="Launch STUDIFY - Your Complete Learning and Examination Platform."
+          >
+            <GraduationCap className="w-3.5 h-3.5" />
+            <span>STUDIFY</span>
+          </button>
+
+          <button
             onClick={() => f_news()}
             className="bg-blue-950/90 border border-blue-400 hover:bg-blue-400 hover:text-black text-blue-300 font-bold px-2.5 py-0.5 rounded text-[10px] sm:text-[11px] transition-all shadow-[0_0_14px_rgba(59,130,246,0.4)] flex items-center gap-1 cursor-pointer"
             title="Launch SUPERAI NEWS 2.0 — Ultimate AI News Command Center"
@@ -2761,6 +2793,42 @@ export default function App() {
 
       {/* --- 41+ TOOLS GRID (RESPONSIVE PHONE & LAPTOP) --- */}
       <main className="z-10 flex-1 px-2.5 sm:px-4 py-2 sm:py-3 overflow-y-auto">
+        {/* Featured STUDIFY Dashboard Card */}
+        <div className="mb-3">
+          <button
+            type="button"
+            onClick={() => f_studify()}
+            className="w-full text-left rounded-xl border border-indigo-500/40 bg-gradient-to-r from-indigo-950/75 via-slate-900/90 to-emerald-950/60 hover:border-indigo-400 p-3.5 sm:p-4 transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3 group shadow-[0_4px_20px_rgba(79,70,229,0.18)]"
+          >
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="w-11 h-11 rounded-xl bg-indigo-600 border border-indigo-400/60 text-white flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                <GraduationCap className="w-6 h-6" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm sm:text-base font-extrabold tracking-wide text-white font-sans">
+                    STUDIFY
+                  </h3>
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-emerald-300">
+                    Education Suite
+                  </span>
+                </div>
+                <p className="text-xs text-slate-300 font-sans mt-0.5 truncate sm:whitespace-normal">
+                  Your Complete Learning and Examination Platform.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-3 shrink-0 font-sans">
+              <span className="text-[11px] text-slate-300 hidden md:inline">
+                PYQ Library · Student Workspace · Exam Predictor
+              </span>
+              <span className="px-3.5 py-1.5 rounded-lg bg-indigo-600 group-hover:bg-indigo-500 text-white text-xs font-bold whitespace-nowrap">
+                Open Studify →
+              </span>
+            </div>
+          </button>
+        </div>
+
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3 border-b border-emerald-950 pb-2">
           <div className="flex items-center gap-2">
             <h2 className="text-xs font-bold text-emerald-500 tracking-widest uppercase">
@@ -3042,6 +3110,17 @@ export default function App() {
           onLog={writeLog}
           currentUserId={currentUser?.uid || null}
           userEmail={currentUser?.email || null}
+        />
+      )}
+
+      {/* ISHAI STUDIFY Learning & Examination Platform Modal */}
+      {activeModal === 'STUDIFY' && (
+        <StudifyModal
+          onClose={() => setActiveModal(null)}
+          onLog={writeLog}
+          currentUserId={currentUser?.uid || null}
+          userEmail={currentUser?.email || null}
+          userDisplayName={currentUser?.fullName || null}
         />
       )}
 

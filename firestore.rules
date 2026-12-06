@@ -440,5 +440,52 @@ service cloud.firestore {
       allow delete: if isOwner(userId);
     }
 
+    function isValidStudifyRecord(data) {
+      return data.keys().hasAll([
+               'user_id',
+               'profile',
+               'papers',
+               'bookmarks',
+               'recent_paper_ids',
+               'projects',
+               'quick_captures',
+               'folders',
+               'predictor_runs',
+               'updated_at'
+             ]) &&
+             data.keys().hasOnly([
+               'user_id',
+               'profile',
+               'papers',
+               'bookmarks',
+               'recent_paper_ids',
+               'projects',
+               'quick_captures',
+               'folders',
+               'predictor_runs',
+               'last_active_project_id',
+               'theme',
+               'updated_at'
+             ]) &&
+             data.user_id == request.auth.uid &&
+             data.profile is map &&
+             data.papers is list && data.papers.size() <= 150 &&
+             data.bookmarks is list && data.bookmarks.size() <= 200 &&
+             data.recent_paper_ids is list && data.recent_paper_ids.size() <= 30 &&
+             data.projects is list && data.projects.size() <= 60 &&
+             data.quick_captures is list && data.quick_captures.size() <= 150 &&
+             data.folders is list && data.folders.size() <= 50 &&
+             data.predictor_runs is list && data.predictor_runs.size() <= 40 &&
+             (data.get('last_active_project_id', null) == null || (data.last_active_project_id is string && data.last_active_project_id.size() <= 80)) &&
+             (data.get('theme', null) == null || data.theme in ['dark', 'light']) &&
+             data.updated_at is string && data.updated_at.size() <= 64;
+    }
+
+    match /user_studify_records/{userId} {
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidStudifyRecord(incoming());
+      allow delete: if isOwner(userId);
+    }
+
   }
 }

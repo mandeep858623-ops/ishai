@@ -120,6 +120,26 @@
         "updated_at": { "type": "string", "format": "date-time", "description": "Last updated timestamp" }
       },
       "required": ["user_id", "items", "folders", "updated_at"]
+    },
+    "StudifyRecord": {
+      "title": "Studify Student Workspace & Library",
+      "description": "Private per-user student profile, uploaded/saved question paper metadata, study projects, quick captures, folders, and exam predictor runs",
+      "type": "object",
+      "properties": {
+        "user_id": { "type": "string", "description": "Owner UID" },
+        "profile": { "type": "object", "description": "Student profile settings (name, institution, grade, targetExam, subjects)" },
+        "papers": { "type": "array", "description": "User uploaded or custom question paper and study resource metadata" },
+        "bookmarks": { "type": "array", "description": "Saved/bookmarked question paper IDs" },
+        "recent_paper_ids": { "type": "array", "description": "Recently opened question paper IDs" },
+        "projects": { "type": "array", "description": "Personal study projects with tasks, notes, and resources" },
+        "quick_captures": { "type": "array", "description": "Quick capture thoughts, formulas, doubts, and resource links" },
+        "folders": { "type": "array", "description": "Personal resource organization folders" },
+        "predictor_runs": { "type": "array", "description": "Saved statistical exam pattern predictor runs" },
+        "last_active_project_id": { "type": "string", "description": "Most recently accessed study project ID" },
+        "theme": { "type": "string", "enum": ["dark", "light"], "description": "Studify UI theme preference" },
+        "updated_at": { "type": "string", "format": "date-time", "description": "Last updated timestamp" }
+      },
+      "required": ["user_id", "profile", "papers", "bookmarks", "recent_paper_ids", "projects", "quick_captures", "folders", "predictor_runs", "updated_at"]
     }
   },
   "firestore": {
@@ -162,6 +182,10 @@
     "/user_qr_studio_records/{userId}": {
       "schema": "QrStudioRecord",
       "description": "Private per-user QR Studio library, folders, and download history"
+    },
+    "/user_studify_records/{userId}": {
+      "schema": "StudifyRecord",
+      "description": "Private per-user Studify profile, papers metadata, study projects, captures, and exam predictor runs"
     }
   }
 }
