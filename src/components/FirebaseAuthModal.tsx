@@ -1,14 +1,21 @@
 import React, { useState } from 'react';
 import { ModalWrapper } from './Modals';
 import { soundEngine } from '../utils/audio';
-import { auth, db, handleFirestoreError, OperationType } from '../firebaseConfig';
+import { auth, db, persistenceReady } from '../firebaseConfig';
+import {
+  buildGoogleAuthProvider,
+  buildUserProfileFromFirebaseUser,
+  isEmbeddedIframe,
+  mapFirebaseAuthError,
+  markPendingGoogleRedirect,
+} from '../utils/firebaseAuthHelpers';
 import { 
   createUserWithEmailAndPassword, 
   signInWithEmailAndPassword, 
   sendPasswordResetEmail,
   updateProfile,
-  GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
   deleteUser
 } from 'firebase/auth';
 import { 
@@ -38,6 +45,9 @@ interface FirebaseAuthModalProps {
   onAuthSuccess: (user: any, token: string) => void;
   onSignOut?: () => void;
   initialMode?: 'signin' | 'signup' | 'forgot' | 'settings';
+  initialError?: string | null;
+  onClearInitialError?: () => void;
+  redirectContext?: { userMode?: string; returnModal?: string | null };
   onLog?: (text: string, tag: string) => void;
 }
 
@@ -46,6 +56,9 @@ export const FirebaseAuthModal: React.FC<FirebaseAuthModalProps> = ({
   onAuthSuccess,
   onSignOut,
   initialMode = 'signin',
+  initialError = null,
+  onClearInitialError,
+  redirectContext,
   onLog,
 }) => {
   const [mode, setMode] = useState<'signin' | 'signup' | 'forgot' | 'settings'>(initialMode);
@@ -59,9 +72,17 @@ export const FirebaseAuthModal: React.FC<FirebaseAuthModalProps> = ({
 
   // Feedback states
   const [isLoading, setIsLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(initialError);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [showRedirectFallback, setShowRedirectFallback] = useState(false);
+
+  React.useEffect(() => {
+    if (initialError) {
+      setErrorMsg(initialError);
+      setShowRedirectFallback(!isEmbeddedIframe());
+    }
+  }, [initialError]);
 
 
   // Sign In Handler using Firebase Auth
@@ -73,18 +94,13 @@ export const FirebaseAuthModal: React.FC<FirebaseAuthModalProps> = ({
     setSuccessMsg(null);
 
     try {
-      await auth.signOut();
+      await persistenceReady;
       const userCredential = await signInWithEmailAndPassword(auth, email.trim(), password);
       const user = userCredential.user;
       
       soundEngine.playSuccess();
-      const profile = {
-        uid: user.uid,
-        fullName: user.displayName || email.split('@')[0],
-        email: user.email,
-        role: 'user',
-      };
-      if (onLog) onLog(`[FIREBASE_AUTH] Signed in successfully: ${email}`, 'SECURITY');
+      const profile = buildUserProfileFromFirebaseUser(user);
+      if (onLog) onLog(`[FIREBASE_AUTH] Signed in successfully: ${user.email || email}`, 'SECURITY');
       onAuthSuccess(profile, await user.getIdToken());
       onClose();
     } catch (err: any) {
@@ -108,9 +124,10 @@ export const FirebaseAuthModal: React.FC<FirebaseAuthModalProps> = ({
     setIsLoading(true);
     setErrorMsg(null);
     setSuccessMsg(null);
+    setShowRedirectFallback(false);
 
     try {
-      await auth.signOut();
+      await persistenceReady;
       const userCredential = await createUserWithEmailAndPassword(auth, email.trim(), password);
       const user = userCredential.user;
       
@@ -118,10 +135,8 @@ export const FirebaseAuthModal: React.FC<FirebaseAuthModalProps> = ({
       
       soundEngine.playSuccess();
       const profile = {
-        uid: user.uid,
-        fullName: fullName.trim(),
-        email: user.email,
-        role: 'user',
+        ...buildUserProfileFromFirebaseUser(user),
+        fullName: fullName.trim() || user.email?.split('@')[0] || 'User',
       };
       if (onLog) onLog(`[FIREBASE_AUTH] Registered new account: ${email}`, 'SECURITY');
       onAuthSuccess(profile, await user.getIdToken());
@@ -151,34 +166,75 @@ export const FirebaseAuthModal: React.FC<FirebaseAuthModalProps> = ({
     }
   };
 
-  // Google Sign In Handler
+  // Full-Page Redirect Google Sign-In Fallback (for standalone browser tabs / mobile)
+  const handleGoogleRedirectSignIn = async () => {
+    soundEngine.playClick();
+    setIsLoading(true);
+    setErrorMsg(null);
+    setSuccessMsg('Redirecting to Google Sign-In...');
+    if (onClearInitialError) onClearInitialError();
+
+    try {
+      await persistenceReady;
+      markPendingGoogleRedirect(redirectContext);
+      const provider = buildGoogleAuthProvider();
+      await signInWithRedirect(auth, provider);
+    } catch (err: any) {
+      soundEngine.playAlertBeep();
+      const mapped = mapFirebaseAuthError(err);
+      console.error('[FirebaseAuth] Google redirect error:', {
+        code: mapped.code,
+        message: err?.message,
+        hostname: typeof window !== 'undefined' ? window.location.hostname : '',
+      });
+      if (onLog) onLog(`[FIREBASE_AUTH] Google redirect failed (${mapped.code})`, 'SECURITY');
+      setSuccessMsg(null);
+      setErrorMsg(mapped.message);
+      setIsLoading(false);
+    }
+  };
+
+  // Google Sign In Handler (Popup primary, automatic/manual redirect fallback on non-iframe)
   const handleGoogleSignIn = async () => {
     soundEngine.playClick();
     setIsLoading(true);
     setErrorMsg(null);
     setSuccessMsg(null);
+    setShowRedirectFallback(false);
+    if (onClearInitialError) onClearInitialError();
 
     try {
-      const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: 'select_account' });
+      await persistenceReady;
+      const provider = buildGoogleAuthProvider();
       const result = await signInWithPopup(auth, provider);
       const user = result.user;
 
       soundEngine.playSuccess();
-      const profile = {
-        uid: user.uid,
-        fullName: user.displayName || user.email?.split('@')[0] || 'Google User',
-        email: user.email,
-        role: 'user',
-      };
+      const profile = buildUserProfileFromFirebaseUser(user);
+      const idToken = await user.getIdToken();
       if (onLog) onLog(`[FIREBASE_AUTH] Signed in with Google: ${user.email}`, 'SECURITY');
-      onAuthSuccess(profile, await user.getIdToken());
+      onAuthSuccess(profile, idToken);
       onClose();
     } catch (err: any) {
-      if (err?.code !== 'auth/popup-closed-by-user') {
-        soundEngine.playAlertBeep();
-        setErrorMsg(err?.message || 'Google Sign In failed.');
+      const mapped = mapFirebaseAuthError(err);
+      const inIframe = isEmbeddedIframe();
+      console.error('[FirebaseAuth] Google popup sign-in error:', {
+        code: mapped.code,
+        rawMessage: err?.message,
+        hostname: typeof window !== 'undefined' ? window.location.hostname : '',
+        inIframe,
+      });
+
+      if (mapped.code === 'auth/popup-blocked' && !inIframe) {
+        if (onLog) onLog('[FIREBASE_AUTH] Popup blocked; switching to Google redirect flow.', 'SECURITY');
+        await handleGoogleRedirectSignIn();
+        return;
       }
+
+      soundEngine.playAlertBeep();
+      if (onLog) onLog(`[FIREBASE_AUTH] Google sign-in error (${mapped.code}): ${mapped.message}`, 'SECURITY');
+      setErrorMsg(mapped.message);
+      setShowRedirectFallback(mapped.canOfferRedirect);
     } finally {
       setIsLoading(false);
     }
@@ -284,14 +340,33 @@ export const FirebaseAuthModal: React.FC<FirebaseAuthModalProps> = ({
 
         {/* Error and Success Alerts */}
         {errorMsg && (
-          <div className="p-2.5 bg-red-950/80 border border-red-800 text-red-300 rounded text-[11px] flex items-center justify-between">
-            <span className="flex items-center gap-1.5">
-              <AlertTriangle className="w-3.5 h-3.5 text-red-400 shrink-0" />
-              {errorMsg}
-            </span>
-            <button onClick={() => setErrorMsg(null)}>
-              <X className="w-3 h-3" />
-            </button>
+          <div className="p-2.5 bg-red-950/80 border border-red-800 text-red-300 rounded text-[11px] space-y-2">
+            <div className="flex items-start justify-between gap-2">
+              <span className="flex items-start gap-1.5 leading-relaxed">
+                <AlertTriangle className="w-3.5 h-3.5 text-red-400 shrink-0 mt-0.5" />
+                <span>{errorMsg}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorMsg(null);
+                  setShowRedirectFallback(false);
+                  if (onClearInitialError) onClearInitialError();
+                }}
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+            {showRedirectFallback && (
+              <button
+                type="button"
+                onClick={handleGoogleRedirectSignIn}
+                disabled={isLoading}
+                className="w-full py-1.5 px-2 bg-red-900/60 hover:bg-red-800/80 border border-red-600/60 text-red-100 rounded text-[10px] font-bold uppercase tracking-wider cursor-pointer disabled:opacity-50"
+              >
+                Try Full-Page Google Redirect Instead
+              </button>
+            )}
           </div>
         )}
 

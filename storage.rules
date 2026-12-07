@@ -1,0 +1,26 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Deny all public/unauthenticated access by default
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    // Authenticated Camera Photos (existing app feature)
+    match /camera/{userId}/{allPaths=**} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // Authenticated Device Connect encrypted relay fallback objects
+    // Scoped strictly to the authenticated owner's UID and bounded to 100 MB per object
+    match /device_connect/{userId}/{sessionId}/{fileName} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow write: if request.auth != null &&
+                      request.auth.uid == userId &&
+                      request.resource != null &&
+                      request.resource.size > 0 &&
+                      request.resource.size <= 104857600;
+      allow delete: if request.auth != null && request.auth.uid == userId;
+    }
+  }
+}

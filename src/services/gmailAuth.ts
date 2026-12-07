@@ -1,5 +1,5 @@
 import { GoogleAuthProvider, signInWithPopup, signOut as firebaseSignOut, onAuthStateChanged, User } from 'firebase/auth';
-import { auth } from '../firebaseConfig';
+import { auth, persistenceReady } from '../firebaseConfig';
 
 // In-memory token storage (NEVER store access tokens in localStorage/sessionStorage)
 let cachedGmailAccessToken: string | null = null;
@@ -39,6 +39,7 @@ export async function connectGmailAccount(): Promise<{
   photoURL: string;
 }> {
   try {
+    await persistenceReady;
     googleProvider.setCustomParameters({
       prompt: 'select_account',
       access_type: 'offline'

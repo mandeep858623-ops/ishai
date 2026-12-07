@@ -26,6 +26,7 @@ export interface UserProfile {
   uid: string;
   fullName: string;
   email: string;
+  photoURL?: string;
   role: 'user' | 'guest' | 'superai';
   createdAt: string;
   updatedAt: string;
@@ -196,6 +197,89 @@ export function verifySession(token?: string): UserProfile | null {
 
   const { passwordHash, salt, ...profile } = user;
   return profile;
+}
+
+const firebaseTokenCache = new Map<string, { profile: UserProfile; expiresAt: number }>();
+
+function getFirebaseApiKey(): string {
+  if (process.env.FIREBASE_API_KEY) return process.env.FIREBASE_API_KEY;
+  if (process.env.VITE_FIREBASE_API_KEY) return process.env.VITE_FIREBASE_API_KEY;
+  try {
+    const cfgPath = path.join(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf-8'));
+      if (cfg?.apiKey) return String(cfg.apiKey);
+    }
+  } catch (err) {
+    console.warn('[AuthService] Failed reading firebase-applet-config.json:', err);
+  }
+  return '';
+}
+
+export async function verifyFirebaseIdToken(token?: string): Promise<UserProfile | null> {
+  if (!token) return null;
+  const cleanToken = token.replace(/^Bearer\s+/i, '').trim();
+  if (!cleanToken || cleanToken.split('.').length !== 3) return null;
+
+  const tokenHash = crypto.createHash('sha256').update(cleanToken).digest('hex');
+  const cached = firebaseTokenCache.get(tokenHash);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.profile;
+  }
+
+  const apiKey = getFirebaseApiKey();
+  if (!apiKey) return null;
+
+  try {
+    const verifyRes = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: cleanToken }),
+      }
+    );
+    if (!verifyRes.ok) return null;
+    const data = (await verifyRes.json()) as {
+      users?: Array<{
+        localId?: string;
+        email?: string;
+        displayName?: string;
+        photoUrl?: string;
+        createdAt?: string;
+      }>;
+    };
+    const fbUser = data?.users?.[0];
+    if (!fbUser?.localId) return null;
+
+    const nowIso = new Date().toISOString();
+    const createdIso = fbUser.createdAt
+      ? new Date(Number(fbUser.createdAt)).toISOString()
+      : nowIso;
+    const profile: UserProfile = {
+      uid: fbUser.localId,
+      fullName: fbUser.displayName || fbUser.email?.split('@')[0] || 'Google User',
+      email: fbUser.email || '',
+      photoURL: fbUser.photoUrl || undefined,
+      role: 'user',
+      createdAt: createdIso,
+      updatedAt: nowIso,
+    };
+
+    firebaseTokenCache.set(tokenHash, {
+      profile,
+      expiresAt: Date.now() + 5 * 60 * 1000,
+    });
+    if (firebaseTokenCache.size > 500) {
+      const oldestKey = firebaseTokenCache.keys().next().value;
+      if (oldestKey) firebaseTokenCache.delete(oldestKey);
+    }
+
+    return profile;
+  } catch (err) {
+    console.warn('[AuthService] Firebase ID token lookup failed:', err);
+    return null;
+  }
 }
 
 /**

@@ -487,5 +487,638 @@ service cloud.firestore {
       allow delete: if isOwner(userId);
     }
 
+    function isValidDeviceConnectRecord(data) {
+      return data.keys().hasAll(['user_id', 'device_name', 'history', 'updated_at']) &&
+             data.keys().hasOnly(['user_id', 'device_name', 'history', 'updated_at']) &&
+             data.user_id == request.auth.uid &&
+             data.device_name is string && data.device_name.size() >= 1 && data.device_name.size() <= 80 &&
+             data.history is list && data.history.size() <= 100 &&
+             (data.history.size() == 0 || data.history[0] is map) &&
+             data.updated_at is string && data.updated_at.size() <= 64;
+    }
+
+    match /user_device_connect_records/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow create: if isOwner(userId) && isValidId(userId) && isValidDeviceConnectRecord(incoming());
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidDeviceConnectRecord(incoming()) &&
+                       incoming().user_id == existing().user_id &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['device_name', 'history', 'updated_at']);
+      allow delete: if isOwner(userId) && isValidId(userId);
+    }
+
+    function isValidDeviceConnectSession(data) {
+      return data.keys().hasAll([
+               'user_id',
+               'session_id',
+               'pairing_code',
+               'pairing_token',
+               'token_used',
+               'host_device_id',
+               'host_device_name',
+               'host_role',
+               'host_approved',
+               'peer_approved',
+               'status',
+               'code_expires_at',
+               'session_expires_at',
+               'created_at',
+               'updated_at'
+             ]) &&
+             data.keys().hasOnly([
+               'user_id',
+               'session_id',
+               'pairing_code',
+               'pairing_token',
+               'token_used',
+               'host_device_id',
+               'host_device_name',
+               'host_role',
+               'peer_device_id',
+               'peer_device_name',
+               'peer_role',
+               'host_approved',
+               'peer_approved',
+               'transport_fallback',
+               'status',
+               'offer_sdp',
+               'answer_sdp',
+               'host_ice_candidates',
+               'peer_ice_candidates',
+               'code_expires_at',
+               'session_expires_at',
+               'created_at',
+               'updated_at'
+             ]) &&
+             data.user_id == request.auth.uid &&
+             isValidId(data.session_id) &&
+             data.pairing_code is string && data.pairing_code.size() >= 6 && data.pairing_code.size() <= 16 &&
+             data.pairing_token is string && data.pairing_token.size() >= 16 && data.pairing_token.size() <= 128 &&
+             data.token_used is bool &&
+             isValidId(data.host_device_id) &&
+             data.host_device_name is string && data.host_device_name.size() >= 1 && data.host_device_name.size() <= 80 &&
+             data.host_role in ['computer', 'phone'] &&
+             (!('peer_device_id' in data) || isValidId(data.peer_device_id)) &&
+             (!('peer_device_name' in data) || (data.peer_device_name is string && data.peer_device_name.size() >= 1 && data.peer_device_name.size() <= 80)) &&
+             (!('peer_role' in data) || data.peer_role in ['computer', 'phone']) &&
+             data.host_approved is bool &&
+             data.peer_approved is bool &&
+             (!('transport_fallback' in data) || data.transport_fallback is bool) &&
+             data.status in ['awaiting_peer', 'pending_approval', 'connected', 'disconnected', 'revoked', 'expired'] &&
+             (!('offer_sdp' in data) || (data.offer_sdp is string && data.offer_sdp.size() <= 32768)) &&
+             (!('answer_sdp' in data) || (data.answer_sdp is string && data.answer_sdp.size() <= 32768)) &&
+             (!('host_ice_candidates' in data) || (data.host_ice_candidates is list && data.host_ice_candidates.size() <= 50 && (data.host_ice_candidates.size() == 0 || data.host_ice_candidates[0] is string))) &&
+             (!('peer_ice_candidates' in data) || (data.peer_ice_candidates is list && data.peer_ice_candidates.size() <= 50 && (data.peer_ice_candidates.size() == 0 || data.peer_ice_candidates[0] is string))) &&
+             data.code_expires_at is number && data.code_expires_at > 0 &&
+             data.session_expires_at is number && data.session_expires_at >= data.code_expires_at &&
+             data.created_at is string && data.created_at.size() <= 64 &&
+             data.updated_at is string && data.updated_at.size() <= 64;
+    }
+
+    function isDeviceConnectSessionConnected(sessionId) {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/device_connect_sessions/$(sessionId)) &&
+             get(/databases/$(database)/documents/device_connect_sessions/$(sessionId)).data.user_id == request.auth.uid &&
+             get(/databases/$(database)/documents/device_connect_sessions/$(sessionId)).data.host_approved == true &&
+             get(/databases/$(database)/documents/device_connect_sessions/$(sessionId)).data.peer_approved == true &&
+             get(/databases/$(database)/documents/device_connect_sessions/$(sessionId)).data.status == 'connected';
+    }
+
+    function isValidDeviceConnectRelayItem(data) {
+      return data.keys().hasAll([
+               'user_id',
+               'item_id',
+               'session_id',
+               'item_type',
+               'source_device_id',
+               'source_device_name',
+               'source_role',
+               'target_role',
+               'status',
+               'created_at',
+               'updated_at'
+             ]) &&
+             data.keys().hasOnly([
+               'user_id',
+               'item_id',
+               'session_id',
+               'item_type',
+               'transfer_id',
+               'filename',
+               'size_bytes',
+               'mime_type',
+               'sha256',
+               'storage_path',
+               'download_url',
+               'text_content',
+               'url',
+               'source_device_id',
+               'source_device_name',
+               'source_role',
+               'target_role',
+               'status',
+               'verified_sha256',
+               'error_message',
+               'created_at',
+               'updated_at',
+               'verified_at'
+             ]) &&
+             data.user_id == request.auth.uid &&
+             isValidId(data.item_id) &&
+             isValidId(data.session_id) &&
+             data.item_type in ['file', 'text', 'link'] &&
+             (!('transfer_id' in data) || (data.transfer_id is string && data.transfer_id.size() <= 128)) &&
+             (!('filename' in data) || (data.filename is string && data.filename.size() <= 200)) &&
+             (!('size_bytes' in data) || (data.size_bytes is number && data.size_bytes >= 0 && data.size_bytes <= 104857600)) &&
+             (!('mime_type' in data) || (data.mime_type is string && data.mime_type.size() <= 120)) &&
+             (!('sha256' in data) || (data.sha256 is string && data.sha256.size() <= 128)) &&
+             (!('storage_path' in data) || (data.storage_path is string && data.storage_path.size() <= 400)) &&
+             (!('download_url' in data) || (data.download_url is string && data.download_url.size() <= 2000)) &&
+             (!('text_content' in data) || (data.text_content is string && data.text_content.size() <= 50000)) &&
+             (!('url' in data) || (data.url is string && data.url.size() <= 2000)) &&
+             isValidId(data.source_device_id) &&
+             data.source_device_name is string && data.source_device_name.size() >= 1 && data.source_device_name.size() <= 80 &&
+             data.source_role in ['computer', 'phone'] &&
+             data.target_role in ['computer', 'phone'] &&
+             data.status in ['awaiting_verification', 'delivered', 'verified', 'checksum_failed', 'cancelled', 'failed'] &&
+             (!('verified_sha256' in data) || (data.verified_sha256 is string && data.verified_sha256.size() <= 128)) &&
+             (!('error_message' in data) || (data.error_message is string && data.error_message.size() <= 400)) &&
+             data.created_at is string && data.created_at.size() <= 64 &&
+             data.updated_at is string && data.updated_at.size() <= 64 &&
+             (!('verified_at' in data) || (data.verified_at is string && data.verified_at.size() <= 64));
+    }
+
+    match /device_connect_sessions/{sessionId} {
+      allow get: if isSignedIn() && isValidId(sessionId) && existing().user_id == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.user_id == request.auth.uid;
+      allow create: if isSignedIn() &&
+                       isValidId(sessionId) &&
+                       isValidDeviceConnectSession(incoming()) &&
+                       incoming().session_id == sessionId &&
+                       incoming().status == 'awaiting_peer' &&
+                       incoming().token_used == false &&
+                       incoming().host_approved == false &&
+                       incoming().peer_approved == false;
+      allow update: if isSignedIn() &&
+                       isValidId(sessionId) &&
+                       isValidDeviceConnectSession(incoming()) &&
+                       existing().user_id == request.auth.uid &&
+                       existing().status != 'revoked' &&
+                       existing().status != 'expired' &&
+                       incoming().user_id == existing().user_id &&
+                       incoming().session_id == existing().session_id &&
+                       incoming().pairing_code == existing().pairing_code &&
+                       incoming().pairing_token == existing().pairing_token &&
+                       incoming().host_device_id == existing().host_device_id &&
+                       incoming().host_role == existing().host_role &&
+                       incoming().code_expires_at == existing().code_expires_at &&
+                       incoming().created_at == existing().created_at && (
+                         (existing().status == 'awaiting_peer' &&
+                          existing().token_used == false &&
+                          incoming().token_used == true &&
+                          incoming().peer_device_id != existing().host_device_id &&
+                          incoming().status == 'pending_approval' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['peer_device_id', 'peer_device_name', 'peer_role', 'peer_approved', 'token_used', 'status', 'updated_at'])) ||
+                         (existing().status == 'pending_approval' &&
+                          incoming().peer_device_id == existing().peer_device_id &&
+                          incoming().token_used == existing().token_used &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['peer_approved', 'status', 'updated_at'])) ||
+                         (existing().status == 'pending_approval' &&
+                          incoming().token_used == existing().token_used &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['host_approved', 'status', 'updated_at'])) ||
+                         (incoming().host_approved == true &&
+                          incoming().peer_approved == true &&
+                          incoming().token_used == existing().token_used &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['offer_sdp', 'answer_sdp', 'host_ice_candidates', 'peer_ice_candidates', 'transport_fallback', 'status', 'updated_at'])) ||
+                         (incoming().status in ['disconnected', 'revoked', 'expired'] &&
+                          incoming().token_used == existing().token_used &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'offer_sdp', 'answer_sdp', 'host_ice_candidates', 'peer_ice_candidates', 'host_approved', 'peer_approved', 'updated_at']))
+                       );
+      allow delete: if isSignedIn() && isValidId(sessionId) && existing().user_id == request.auth.uid;
+
+      match /relay_items/{itemId} {
+        allow get: if isSignedIn() && isValidId(sessionId) && isValidId(itemId) && existing().user_id == request.auth.uid;
+        allow list: if isSignedIn() && resource.data.user_id == request.auth.uid;
+        allow create: if isSignedIn() &&
+                         isValidId(sessionId) &&
+                         isValidId(itemId) &&
+                         isValidDeviceConnectRelayItem(incoming()) &&
+                         incoming().item_id == itemId &&
+                         incoming().session_id == sessionId &&
+                         isDeviceConnectSessionConnected(sessionId);
+        allow update: if isSignedIn() &&
+                         isValidId(sessionId) &&
+                         isValidId(itemId) &&
+                         isValidDeviceConnectRelayItem(incoming()) &&
+                         existing().user_id == request.auth.uid &&
+                         incoming().user_id == existing().user_id &&
+                         incoming().item_id == existing().item_id &&
+                         incoming().session_id == existing().session_id &&
+                         incoming().item_type == existing().item_type &&
+                         incoming().source_device_id == existing().source_device_id &&
+                         incoming().created_at == existing().created_at &&
+                         isDeviceConnectSessionConnected(sessionId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'verified_sha256', 'error_message', 'verified_at', 'updated_at']);
+        allow delete: if isSignedIn() && isValidId(sessionId) && isValidId(itemId) && existing().user_id == request.auth.uid;
+      }
+    }
+
+    function isValidDeviceConnectTransferRecord(data) {
+      return data.keys().hasAll([
+               'user_id',
+               'record_id',
+               'transfer_id',
+               'session_id',
+               'kind',
+               'filename',
+               'size_bytes',
+               'transport_mode',
+               'sender_name',
+               'sender_role',
+               'receiver_name',
+               'receiver_role',
+               'direction',
+               'status',
+               'created_at'
+             ]) &&
+             data.keys().hasOnly([
+               'user_id',
+               'record_id',
+               'transfer_id',
+               'session_id',
+               'kind',
+               'filename',
+               'size_bytes',
+               'mime_type',
+               'transport_mode',
+               'sha256',
+               'sender_name',
+               'sender_role',
+               'receiver_name',
+               'receiver_role',
+               'direction',
+               'status',
+               'preview_text',
+               'url',
+               'error_message',
+               'created_at'
+             ]) &&
+             data.user_id == request.auth.uid &&
+             isValidId(data.record_id) &&
+             data.transfer_id is string && data.transfer_id.size() <= 128 &&
+             isValidId(data.session_id) &&
+             data.kind in ['file', 'text', 'link'] &&
+             data.filename is string && data.filename.size() >= 1 && data.filename.size() <= 200 &&
+             data.size_bytes is number && data.size_bytes >= 0 && data.size_bytes <= 104857600 &&
+             (!('mime_type' in data) || (data.mime_type is string && data.mime_type.size() <= 120)) &&
+             data.transport_mode in ['webrtc', 'firebase_storage', 'firestore_relay'] &&
+             (!('sha256' in data) || (data.sha256 is string && data.sha256.size() <= 128)) &&
+             data.sender_name is string && data.sender_name.size() >= 1 && data.sender_name.size() <= 80 &&
+             data.sender_role in ['computer', 'phone'] &&
+             data.receiver_name is string && data.receiver_name.size() >= 1 && data.receiver_name.size() <= 80 &&
+             data.receiver_role in ['computer', 'phone'] &&
+             data.direction in ['sent', 'received'] &&
+             data.status in ['completed', 'failed', 'cancelled'] &&
+             (!('preview_text' in data) || (data.preview_text is string && data.preview_text.size() <= 300)) &&
+             (!('url' in data) || (data.url is string && data.url.size() <= 1000)) &&
+             (!('error_message' in data) || (data.error_message is string && data.error_message.size() <= 300)) &&
+             data.created_at is string && data.created_at.size() <= 64;
+    }
+
+    match /device_connect_transfers/{recordId} {
+      allow get: if isSignedIn() && isValidId(recordId) && existing().user_id == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.user_id == request.auth.uid;
+      allow create: if isSignedIn() &&
+                       isValidId(recordId) &&
+                       isValidDeviceConnectTransferRecord(incoming()) &&
+                       incoming().record_id == recordId;
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(recordId) && existing().user_id == request.auth.uid;
+    }
+
+    // =========================================================================
+    // WEBSITE BUILDER X — PRIVATE PER-USER PROJECTS, VERSIONS & DEPLOYMENTS
+    // =========================================================================
+    function isValidWebsiteBuilderProject(data) {
+      return data.keys().hasOnly([
+               'id',
+               'ownerUid',
+               'name',
+               'description',
+               'framework',
+               'files',
+               'assets',
+               'vercelProjectId',
+               'vercelProjectName',
+               'publishedUrl',
+               'lastDeploymentId',
+               'lastDeploymentStatus',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             data.ownerUid == request.auth.uid &&
+             isValidId(data.id) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 1000)) &&
+             data.framework in ['react', 'html'] &&
+             data.files is list && data.files.size() >= 1 && data.files.size() <= 80 &&
+             (!('assets' in data) || (data.assets is list && data.assets.size() <= 30)) &&
+             (!('vercelProjectId' in data) || (data.vercelProjectId is string && data.vercelProjectId.size() <= 120)) &&
+             (!('vercelProjectName' in data) || (data.vercelProjectName is string && data.vercelProjectName.size() <= 120)) &&
+             (!('publishedUrl' in data) || (data.publishedUrl is string && data.publishedUrl.size() <= 500)) &&
+             (!('lastDeploymentId' in data) || (data.lastDeploymentId is string && data.lastDeploymentId.size() <= 120)) &&
+             (!('lastDeploymentStatus' in data) || data.lastDeploymentStatus in ['QUEUED', 'BUILDING', 'READY', 'ERROR', 'CANCELED']) &&
+             data.createdAt is string && data.createdAt.size() <= 64 &&
+             data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function ownsWebsiteBuilderProject(projectId) {
+      return isSignedIn() &&
+             isValidId(projectId) &&
+             exists(/databases/$(database)/documents/website_builder_projects/$(projectId)) &&
+             get(/databases/$(database)/documents/website_builder_projects/$(projectId)).data.ownerUid == request.auth.uid;
+    }
+
+    function isValidWebsiteBuilderVersion(data, projectId) {
+      return data.keys().hasOnly([
+               'id',
+               'projectId',
+               'ownerUid',
+               'label',
+               'prompt',
+               'files',
+               'createdAt'
+             ]) &&
+             isValidId(data.id) &&
+             data.projectId == projectId &&
+             data.ownerUid == request.auth.uid &&
+             data.label is string && data.label.size() >= 1 && data.label.size() <= 160 &&
+             (!('prompt' in data) || (data.prompt is string && data.prompt.size() <= 1000)) &&
+             data.files is list && data.files.size() >= 1 && data.files.size() <= 80 &&
+             data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidWebsiteBuilderDeployment(data, projectId) {
+      return data.keys().hasOnly([
+               'id',
+               'projectId',
+               'ownerUid',
+               'vercelDeploymentId',
+               'vercelProjectName',
+               'url',
+               'inspectorUrl',
+               'status',
+               'target',
+               'errorMessage',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             isValidId(data.id) &&
+             data.projectId == projectId &&
+             data.ownerUid == request.auth.uid &&
+             data.vercelDeploymentId is string && data.vercelDeploymentId.size() <= 120 &&
+             data.vercelProjectName is string && data.vercelProjectName.size() <= 120 &&
+             data.url is string && data.url.size() <= 500 &&
+             (!('inspectorUrl' in data) || (data.inspectorUrl is string && data.inspectorUrl.size() <= 500)) &&
+             data.status in ['QUEUED', 'BUILDING', 'READY', 'ERROR', 'CANCELED'] &&
+             data.target in ['production', 'preview'] &&
+             (!('errorMessage' in data) || (data.errorMessage is string && data.errorMessage.size() <= 500)) &&
+             data.createdAt is string && data.createdAt.size() <= 64 &&
+             data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /website_builder_projects/{projectId} {
+      allow get: if isSignedIn() && isValidId(projectId) && existing().ownerUid == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+      allow create: if isSignedIn() &&
+                       isValidId(projectId) &&
+                       isValidWebsiteBuilderProject(incoming()) &&
+                       incoming().id == projectId;
+      allow update: if isSignedIn() &&
+                       isValidId(projectId) &&
+                       existing().ownerUid == request.auth.uid &&
+                       isValidWebsiteBuilderProject(incoming()) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().id == projectId &&
+                       incoming().createdAt == existing().createdAt;
+      allow delete: if isSignedIn() && isValidId(projectId) && existing().ownerUid == request.auth.uid;
+
+      match /versions/{versionId} {
+        allow get, list: if ownsWebsiteBuilderProject(projectId);
+        allow create: if ownsWebsiteBuilderProject(projectId) &&
+                         isValidId(versionId) &&
+                         isValidWebsiteBuilderVersion(incoming(), projectId) &&
+                         incoming().id == versionId;
+        allow update: if false;
+        allow delete: if ownsWebsiteBuilderProject(projectId) && isValidId(versionId);
+      }
+
+      match /deployments/{deploymentId} {
+        allow get, list: if ownsWebsiteBuilderProject(projectId);
+        allow create: if ownsWebsiteBuilderProject(projectId) &&
+                         isValidId(deploymentId) &&
+                         isValidWebsiteBuilderDeployment(incoming(), projectId) &&
+                         incoming().id == deploymentId;
+        allow update: if ownsWebsiteBuilderProject(projectId) &&
+                         isValidId(deploymentId) &&
+                         isValidWebsiteBuilderDeployment(incoming(), projectId) &&
+                         incoming().id == deploymentId &&
+                         incoming().ownerUid == existing().ownerUid &&
+                         incoming().projectId == projectId &&
+                         incoming().createdAt == existing().createdAt;
+        allow delete: if ownsWebsiteBuilderProject(projectId) && isValidId(deploymentId);
+      }
+    }
+
+    // =========================================================================
+    // AI CHAT (UPGRADED CHATGPT EXPERIENCE) — PRIVATE CONVERSATIONS & PREFS
+    // =========================================================================
+    function isValidAiChatConversation(data) {
+      return data.keys().hasAll([
+               'id',
+               'ownerUid',
+               'title',
+               'archived',
+               'messageCount',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'id',
+               'ownerUid',
+               'title',
+               'archived',
+               'pinned',
+               'messageCount',
+               'lastMessagePreview',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             isValidId(data.id) &&
+             data.ownerUid == request.auth.uid &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.archived is bool &&
+             (!('pinned' in data) || data.pinned is bool) &&
+             data.messageCount is number && data.messageCount >= 0 && data.messageCount <= 5000 &&
+             (!('lastMessagePreview' in data) || (data.lastMessagePreview is string && data.lastMessagePreview.size() <= 240)) &&
+             data.createdAt is string && data.createdAt.size() <= 64 &&
+             data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function ownsAiChatConversation(conversationId) {
+      return isSignedIn() &&
+             isValidId(conversationId) &&
+             exists(/databases/$(database)/documents/ai_chat_conversations/$(conversationId)) &&
+             get(/databases/$(database)/documents/ai_chat_conversations/$(conversationId)).data.ownerUid == request.auth.uid;
+    }
+
+    function isValidAiChatMessage(data, conversationId) {
+      return data.keys().hasAll([
+               'id',
+               'conversationId',
+               'ownerUid',
+               'role',
+               'content',
+               'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'id',
+               'conversationId',
+               'ownerUid',
+               'role',
+               'content',
+               'attachments',
+               'sources',
+               'model',
+               'error',
+               'searchUsed',
+               'searchUnavailable',
+               'createdAt',
+               'editedAt'
+             ]) &&
+             isValidId(data.id) &&
+             data.conversationId == conversationId &&
+             data.ownerUid == request.auth.uid &&
+             data.role in ['user', 'assistant'] &&
+             data.content is string && data.content.size() <= 60000 &&
+             (!('attachments' in data) || (data.attachments is list && data.attachments.size() <= 6 && (data.attachments.size() == 0 || data.attachments[0] is map))) &&
+             (!('sources' in data) || (data.sources is list && data.sources.size() <= 15 && (data.sources.size() == 0 || data.sources[0] is map))) &&
+             (!('model' in data) || (data.model is string && data.model.size() <= 80)) &&
+             (!('error' in data) || (data.error is string && data.error.size() <= 500)) &&
+             (!('searchUsed' in data) || data.searchUsed is bool) &&
+             (!('searchUnavailable' in data) || (data.searchUnavailable is string && data.searchUnavailable.size() <= 300)) &&
+             data.createdAt is string && data.createdAt.size() <= 64 &&
+             (!('editedAt' in data) || (data.editedAt is string && data.editedAt.size() <= 64));
+    }
+
+    function isValidAiChatPreferences(data, userId) {
+      return data.keys().hasAll([
+               'ownerUid',
+               'style',
+               'language',
+               'detailLevel',
+               'theme',
+               'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'ownerUid',
+               'style',
+               'language',
+               'detailLevel',
+               'theme',
+               'customInstructions',
+               'webSearchEnabled',
+               'voiceReadAloud',
+               'updatedAt'
+             ]) &&
+             data.ownerUid == request.auth.uid &&
+             data.ownerUid == userId &&
+             data.style in ['balanced', 'creative', 'precise', 'coding'] &&
+             data.language in ['auto', 'english', 'hindi', 'hinglish'] &&
+             data.detailLevel in ['concise', 'balanced', 'detailed'] &&
+             data.theme in ['dark', 'light'] &&
+             (!('customInstructions' in data) || (data.customInstructions is string && data.customInstructions.size() <= 1200)) &&
+             (!('webSearchEnabled' in data) || data.webSearchEnabled is bool) &&
+             (!('voiceReadAloud' in data) || data.voiceReadAloud is bool) &&
+             data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /ai_chat_conversations/{conversationId} {
+      allow get: if isSignedIn() && isValidId(conversationId) && existing().ownerUid == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+      allow create: if isSignedIn() &&
+                       isValidId(conversationId) &&
+                       isValidAiChatConversation(incoming()) &&
+                       incoming().id == conversationId;
+      allow update: if isSignedIn() &&
+                       isValidId(conversationId) &&
+                       existing().ownerUid == request.auth.uid &&
+                       isValidAiChatConversation(incoming()) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().id == existing().id &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title',
+                         'archived',
+                         'pinned',
+                         'messageCount',
+                         'lastMessagePreview',
+                         'updatedAt'
+                       ]);
+      allow delete: if isSignedIn() && isValidId(conversationId) && existing().ownerUid == request.auth.uid;
+
+      match /messages/{messageId} {
+        allow get, list: if ownsAiChatConversation(conversationId);
+        allow create: if ownsAiChatConversation(conversationId) &&
+                         isValidId(messageId) &&
+                         isValidAiChatMessage(incoming(), conversationId) &&
+                         incoming().id == messageId;
+        allow update: if ownsAiChatConversation(conversationId) &&
+                         isValidId(messageId) &&
+                         existing().ownerUid == request.auth.uid &&
+                         isValidAiChatMessage(incoming(), conversationId) &&
+                         incoming().id == existing().id &&
+                         incoming().conversationId == existing().conversationId &&
+                         incoming().ownerUid == existing().ownerUid &&
+                         incoming().role == existing().role &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'content',
+                           'attachments',
+                           'sources',
+                           'model',
+                           'error',
+                           'searchUsed',
+                           'searchUnavailable',
+                           'editedAt'
+                         ]);
+        allow delete: if ownsAiChatConversation(conversationId) && isValidId(messageId) && existing().ownerUid == request.auth.uid;
+      }
+    }
+
+    match /ai_chat_preferences/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidAiChatPreferences(incoming(), userId);
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidAiChatPreferences(incoming(), userId) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'style',
+                         'language',
+                         'detailLevel',
+                         'theme',
+                         'customInstructions',
+                         'webSearchEnabled',
+                         'voiceReadAloud',
+                         'updatedAt'
+                       ]);
+      allow delete: if isOwner(userId) && isValidId(userId);
+    }
+
   }
 }
+

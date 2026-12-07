@@ -140,6 +140,214 @@
         "updated_at": { "type": "string", "format": "date-time", "description": "Last updated timestamp" }
       },
       "required": ["user_id", "profile", "papers", "bookmarks", "recent_paper_ids", "projects", "quick_captures", "folders", "predictor_runs", "updated_at"]
+    },
+    "DeviceConnectRecord": {
+      "title": "Device Connect User History & Device Profile",
+      "description": "Private per-user Device Connect local device profile preference and transfer history metadata (no file bytes stored)",
+      "type": "object",
+      "properties": {
+        "user_id": { "type": "string", "description": "Owner UID" },
+        "device_name": { "type": "string", "maxLength": 80, "description": "Preferred device display name" },
+        "history": { "type": "array", "description": "Bounded recent file and quick share transfer log entries" },
+        "updated_at": { "type": "string", "format": "date-time", "description": "Last updated timestamp" }
+      },
+      "required": ["user_id", "device_name", "history", "updated_at"]
+    },
+    "DeviceConnectSession": {
+      "title": "Device Connect Ephemeral Pairing & WebRTC Signaling Session",
+      "description": "Short-lived per-user device pairing session enforcing pairing_token, single-use code, dual-device approval, WebRTC SDP/ICE exchange, and Storage fallback signaling",
+      "type": "object",
+      "properties": {
+        "user_id": { "type": "string", "description": "Owner UID" },
+        "session_id": { "type": "string", "maxLength": 128, "description": "Unique pairing session identifier" },
+        "pairing_code": { "type": "string", "minLength": 6, "maxLength": 16, "description": "Temporary short-lived pairing code" },
+        "pairing_token": { "type": "string", "minLength": 16, "maxLength": 128, "description": "Cryptographic single-use pairing token embedded in QR code" },
+        "token_used": { "type": "boolean", "description": "Whether the pairing code/token has already been claimed by a peer device" },
+        "host_device_id": { "type": "string", "maxLength": 128, "description": "Host device identifier" },
+        "host_device_name": { "type": "string", "maxLength": 80, "description": "Host device display name" },
+        "host_role": { "type": "string", "enum": ["computer", "phone"], "description": "Role of host device" },
+        "peer_device_id": { "type": "string", "maxLength": 128, "description": "Connected peer device identifier" },
+        "peer_device_name": { "type": "string", "maxLength": 80, "description": "Peer device display name" },
+        "peer_role": { "type": "string", "enum": ["computer", "phone"], "description": "Role of peer device" },
+        "host_approved": { "type": "boolean", "description": "Explicit approval on host device" },
+        "peer_approved": { "type": "boolean", "description": "Explicit approval on peer device" },
+        "transport_fallback": { "type": "boolean", "description": "Indicates authenticated Firebase Storage relay fallback was activated" },
+        "status": {
+          "type": "string",
+          "enum": ["awaiting_peer", "pending_approval", "connected", "disconnected", "revoked", "expired"],
+          "description": "Current lifecycle status of pairing session"
+        },
+        "offer_sdp": { "type": "string", "maxLength": 32768, "description": "WebRTC SDP offer string" },
+        "answer_sdp": { "type": "string", "maxLength": 32768, "description": "WebRTC SDP answer string" },
+        "host_ice_candidates": { "type": "array", "description": "Bounded host ICE candidate descriptors" },
+        "peer_ice_candidates": { "type": "array", "description": "Bounded peer ICE candidate descriptors" },
+        "code_expires_at": { "type": "number", "description": "Epoch ms when pairing code and token expire" },
+        "session_expires_at": { "type": "number", "description": "Epoch ms when session expires" },
+        "created_at": { "type": "string", "format": "date-time", "description": "Session creation ISO timestamp" },
+        "updated_at": { "type": "string", "format": "date-time", "description": "Session last updated ISO timestamp" }
+      },
+      "required": [
+        "user_id",
+        "session_id",
+        "pairing_code",
+        "pairing_token",
+        "token_used",
+        "host_device_id",
+        "host_device_name",
+        "host_role",
+        "host_approved",
+        "peer_approved",
+        "status",
+        "code_expires_at",
+        "session_expires_at",
+        "created_at",
+        "updated_at"
+      ]
+    },
+    "DeviceConnectRelayItem": {
+      "title": "Device Connect Cloud Relay Item",
+      "description": "Authenticated fallback relay metadata for Firebase Storage file delivery and quick-share delivery confirmation",
+      "type": "object",
+      "properties": {
+        "user_id": { "type": "string", "description": "Owner UID" },
+        "item_id": { "type": "string", "maxLength": 128 },
+        "session_id": { "type": "string", "maxLength": 128 },
+        "item_type": { "type": "string", "enum": ["file", "text", "link"] },
+        "transfer_id": { "type": "string", "maxLength": 128 },
+        "filename": { "type": "string", "maxLength": 200 },
+        "size_bytes": { "type": "number" },
+        "mime_type": { "type": "string", "maxLength": 120 },
+        "sha256": { "type": "string", "maxLength": 128 },
+        "storage_path": { "type": "string", "maxLength": 400 },
+        "download_url": { "type": "string", "maxLength": 2000 },
+        "text_content": { "type": "string", "maxLength": 50000 },
+        "url": { "type": "string", "maxLength": 2000 },
+        "source_device_id": { "type": "string", "maxLength": 128 },
+        "source_device_name": { "type": "string", "maxLength": 80 },
+        "source_role": { "type": "string", "enum": ["computer", "phone"] },
+        "target_role": { "type": "string", "enum": ["computer", "phone"] },
+        "status": {
+          "type": "string",
+          "enum": ["awaiting_verification", "delivered", "verified", "checksum_failed", "cancelled", "failed"]
+        },
+        "verified_sha256": { "type": "string", "maxLength": 128 },
+        "error_message": { "type": "string", "maxLength": 400 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" },
+        "verified_at": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "user_id",
+        "item_id",
+        "session_id",
+        "item_type",
+        "source_device_id",
+        "source_device_name",
+        "source_role",
+        "target_role",
+        "status",
+        "created_at",
+        "updated_at"
+      ]
+    },
+    "DeviceConnectTransferRecord": {
+      "title": "Device Connect Transfer History Record",
+      "description": "Individual per-user transfer record persisted in Firestore",
+      "type": "object",
+      "properties": {
+        "user_id": { "type": "string" },
+        "record_id": { "type": "string", "maxLength": 128 },
+        "transfer_id": { "type": "string", "maxLength": 128 },
+        "session_id": { "type": "string", "maxLength": 128 },
+        "kind": { "type": "string", "enum": ["file", "text", "link"] },
+        "filename": { "type": "string", "maxLength": 200 },
+        "size_bytes": { "type": "number" },
+        "mime_type": { "type": "string", "maxLength": 120 },
+        "transport_mode": { "type": "string", "enum": ["webrtc", "firebase_storage", "firestore_relay"] },
+        "sha256": { "type": "string", "maxLength": 128 },
+        "sender_name": { "type": "string", "maxLength": 80 },
+        "sender_role": { "type": "string", "enum": ["computer", "phone"] },
+        "receiver_name": { "type": "string", "maxLength": 80 },
+        "receiver_role": { "type": "string", "enum": ["computer", "phone"] },
+        "direction": { "type": "string", "enum": ["sent", "received"] },
+        "status": { "type": "string", "enum": ["completed", "failed", "cancelled"] },
+        "preview_text": { "type": "string", "maxLength": 300 },
+        "url": { "type": "string", "maxLength": 1000 },
+        "error_message": { "type": "string", "maxLength": 300 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "user_id",
+        "record_id",
+        "transfer_id",
+        "session_id",
+        "kind",
+        "filename",
+        "size_bytes",
+        "transport_mode",
+        "sender_name",
+        "sender_role",
+        "receiver_name",
+        "receiver_role",
+        "direction",
+        "status",
+        "created_at"
+      ]
+    },
+    "AiChatConversation": {
+      "title": "AI Chat Conversation",
+      "description": "Private per-user conversational AI thread metadata, archival state, and message count",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string" },
+        "title": { "type": "string", "maxLength": 160 },
+        "archived": { "type": "boolean" },
+        "pinned": { "type": "boolean" },
+        "messageCount": { "type": "number" },
+        "lastMessagePreview": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "title", "archived", "messageCount", "createdAt", "updatedAt"]
+    },
+    "AiChatMessage": {
+      "title": "AI Chat Message",
+      "description": "Individual message turn inside an AI Chat conversation including optional bounded file metadata and verified web sources",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "conversationId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string" },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "content": { "type": "string", "maxLength": 60000 },
+        "attachments": { "type": "array" },
+        "sources": { "type": "array" },
+        "model": { "type": "string", "maxLength": 80 },
+        "error": { "type": "string", "maxLength": 500 },
+        "searchUsed": { "type": "boolean" },
+        "searchUnavailable": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "editedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "conversationId", "ownerUid", "role", "content", "createdAt"]
+    },
+    "AiChatPreferences": {
+      "title": "AI Chat Personalization Preferences",
+      "description": "Private per-user AI response style, language, detail depth, theme, and custom instructions",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "style": { "type": "string", "enum": ["balanced", "creative", "precise", "coding"] },
+        "language": { "type": "string", "enum": ["auto", "english", "hindi", "hinglish"] },
+        "detailLevel": { "type": "string", "enum": ["concise", "balanced", "detailed"] },
+        "theme": { "type": "string", "enum": ["dark", "light"] },
+        "customInstructions": { "type": "string", "maxLength": 1200 },
+        "webSearchEnabled": { "type": "boolean" },
+        "voiceReadAloud": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "style", "language", "detailLevel", "theme", "updatedAt"]
     }
   },
   "firestore": {
@@ -186,6 +394,70 @@
     "/user_studify_records/{userId}": {
       "schema": "StudifyRecord",
       "description": "Private per-user Studify profile, papers metadata, study projects, captures, and exam predictor runs"
+    },
+    "/user_device_connect_records/{userId}": {
+      "schema": "DeviceConnectRecord",
+      "description": "Private per-user Device Connect device profile and cached history metadata"
+    },
+    "/device_connect_sessions/{sessionId}": {
+      "schema": "DeviceConnectSession",
+      "description": "Private per-user ephemeral Device Connect QR pairing and WebRTC signaling sessions"
+    },
+    "/device_connect_sessions/{sessionId}/relay_items/{itemId}": {
+      "schema": "DeviceConnectRelayItem",
+      "description": "Authenticated Firebase Storage and message relay fallback items scoped to an approved pairing session"
+    },
+    "/device_connect_transfers/{recordId}": {
+      "schema": "DeviceConnectTransferRecord",
+      "description": "Private per-user Device Connect transfer history records"
+    },
+    "/website_builder_projects/{projectId}": {
+      "schema": "WebsiteBuilderProject",
+      "description": "Private per-user Website Builder X projects, source files, uploaded asset metadata, and live published URL"
+    },
+    "/website_builder_projects/{projectId}/versions/{versionId}": {
+      "schema": "WebsiteBuilderVersion",
+      "description": "Immutable per-project backup/version snapshots owned by the project creator"
+    },
+    "/website_builder_projects/{projectId}/deployments/{deploymentId}": {
+      "schema": "WebsiteBuilderDeployment",
+      "description": "Real Vercel deployment records and HTTPS URLs scoped to project owner"
+    },
+    "/ai_chat_conversations/{conversationId}": {
+      "schema": "AiChatConversation",
+      "description": "Private per-user AI Chat conversation threads"
+    },
+    "/ai_chat_conversations/{conversationId}/messages/{messageId}": {
+      "schema": "AiChatMessage",
+      "description": "Messages inside an owner-scoped AI Chat conversation"
+    },
+    "/ai_chat_preferences/{userId}": {
+      "schema": "AiChatPreferences",
+      "description": "Private per-user AI Chat personalization settings"
+    }
+  },
+  "websiteBuilderEntities": {
+    "WebsiteBuilderProject": {
+      "title": "WebsiteBuilderProject",
+      "description": "Per-user AI-generated or manually edited web project",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "framework": { "type": "string", "enum": ["react", "html"] },
+        "files": { "type": "array" },
+        "assets": { "type": "array" },
+        "vercelProjectId": { "type": "string" },
+        "vercelProjectName": { "type": "string" },
+        "publishedUrl": { "type": "string" },
+        "lastDeploymentId": { "type": "string" },
+        "lastDeploymentStatus": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "ownerUid", "name", "framework", "files", "createdAt", "updatedAt"]
     }
   }
 }

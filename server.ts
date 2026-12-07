@@ -35,6 +35,7 @@ import {
   continueAsGuest,
   continueAsSuperai,
   verifySession,
+  verifyFirebaseIdToken,
   updateProfile,
   changePassword,
 } from './server/authService';
@@ -80,6 +81,19 @@ import {
   YouTubeServiceError,
   type YouTubeBrowseSection,
 } from './server/youtubeService';
+import {
+  generateWebsiteProject,
+  editWebsiteProject,
+  validateWebsiteProject,
+  getVercelConnectionStatus,
+  deployProjectToVercel,
+  getVercelDeploymentStatus,
+} from './server/websiteBuilderService';
+import {
+  extractChatAttachment,
+  streamChatGPTResponse,
+  generateConversationTitle,
+} from './server/aiChatService';
 
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY || '',
@@ -103,8 +117,102 @@ app.use(express.urlencoded({ extended: true, limit: '25mb' }));
 app.use('/assets', express.static(path.join(process.cwd(), 'public', 'assets')));
 app.use('/videos', express.static(path.join(process.cwd(), 'public', 'videos')));
 app.use('/uploads', express.static(UPLOADS_BASE_DIR));
+app.get('/wbx-runtime.js', (_req, res) => {
+  const runtimePath = path.join(process.cwd(), 'public', 'wbx-runtime.js');
+  if (fs.existsSync(runtimePath)) {
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    return res.sendFile(runtimePath);
+  }
+  return res.status(404).send('// WBX runtime missing');
+});
 app.use('/api/location-share', locationShareRouter);
 app.use('/api/cyber', cyberRouter);
+
+// ============================================================================
+// DEVICE CONNECT WEBRTC ICE / TURN CONFIG (AUTHENTICATED)
+// ============================================================================
+app.get('/api/device-connect/ice-config', async (req, res) => {
+  const defaultStun: Array<{ urls: string | string[]; username?: string; credential?: string }> = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' },
+    { urls: 'stun:global.stun.twilio.com:3478' },
+  ];
+
+  try {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token || token.length < 20) {
+      return res.status(401).json({
+        success: false,
+        error: 'Authentication required to fetch ICE/TURN configuration.',
+      });
+    }
+
+    // Verify Firebase ID token via Firebase Auth REST lookup if project config is present
+    try {
+      const cfgPath = path.join(process.cwd(), 'firebase-applet-config.json');
+      if (fs.existsSync(cfgPath)) {
+        const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf-8'));
+        if (cfg?.apiKey) {
+          const verifyRes = await fetch(
+            `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(cfg.apiKey)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ idToken: token }),
+            }
+          );
+          if (!verifyRes.ok) {
+            return res.status(401).json({
+              success: false,
+              error: 'Invalid or expired Firebase ID token.',
+            });
+          }
+        }
+      }
+    } catch (verifyErr) {
+      console.warn('[DeviceConnect] ID token verification skipped due to network error:', verifyErr);
+    }
+
+    const rawUrls = (process.env.TURN_URLS || '').trim();
+    const username = (process.env.TURN_USERNAME || '').trim();
+    const credential = (process.env.TURN_CREDENTIAL || '').trim();
+
+    if (rawUrls) {
+      const urls = rawUrls
+        .split(',')
+        .map((u) => u.trim())
+        .filter((u) => /^turns?:[a-zA-Z0-9.-]+(:\d+)?(\?transport=(udp|tcp))?$/i.test(u));
+
+      if (urls.length > 0) {
+        const turnEntry: { urls: string[]; username?: string; credential?: string } = { urls };
+        if (username) turnEntry.username = username;
+        if (credential) turnEntry.credential = credential;
+        return res.json({
+          success: true,
+          turnConfigured: true,
+          iceServers: [...defaultStun, turnEntry],
+        });
+      }
+    }
+
+    return res.json({
+      success: true,
+      turnConfigured: false,
+      iceServers: defaultStun,
+      missingVars: ['TURN_URLS', 'TURN_USERNAME', 'TURN_CREDENTIAL'],
+    });
+  } catch (err: any) {
+    return res.status(500).json({
+      success: false,
+      turnConfigured: false,
+      iceServers: defaultStun,
+      error: err?.message || 'Failed resolving ICE configuration.',
+    });
+  }
+});
 
 // ============================================================================
 // HOLO AI CONVERSATIONAL INTELLIGENCE & TELEMETRY ROUTE
@@ -894,26 +1002,36 @@ app.post('/api/ai/maps/trip-genie', optionalAuth, async (req: any, res: any) => 
 });
 
 
-// Auth Middleware
-function optionalAuth(req: any, _res: any, next: any) {
+// Auth Middleware (supports both local/stateless ISHAI tokens and Firebase Auth Google/Email ID tokens)
+async function resolveAuthenticatedUser(req: any) {
   const token = req.headers.authorization || req.headers['x-user-token'];
-  if (token) {
-    const user = verifySession(token as string);
+  if (!token) return null;
+  const localUser = verifySession(token as string);
+  if (localUser) return localUser;
+  return await verifyFirebaseIdToken(token as string);
+}
+
+async function optionalAuth(req: any, _res: any, next: any) {
+  try {
+    const user = await resolveAuthenticatedUser(req);
     if (user) {
       req.user = user;
     }
-  }
+  } catch {}
   next();
 }
 
-function requireAuth(req: any, res: any, next: any) {
-  const token = req.headers.authorization || req.headers['x-user-token'];
-  const user = verifySession(token as string);
-  if (!user) {
-    return res.status(401).json({ success: false, error: 'Unauthorized. Session expired or invalid.' });
+async function requireAuth(req: any, res: any, next: any) {
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ success: false, error: 'Unauthorized. Session expired or invalid.' });
+    }
+    req.user = user;
+    next();
+  } catch (err: any) {
+    return res.status(401).json({ success: false, error: err?.message || 'Authentication verification failed.' });
   }
-  req.user = user;
-  next();
 }
 
 app.post('/api/auth/signup', (req, res) => {
@@ -1189,6 +1307,90 @@ app.post(['/api/ai/chat/stream', '/api/ai/chat-stream'], async (req, res) => {
     }
     res.write(`data: ${JSON.stringify({ error: error?.message || 'Stream interrupted' })}\n\n`);
     res.end();
+  }
+});
+
+// Upgraded ChatGPT-experience AI Chat endpoints (preserving legacy /api/ai/chat* routes)
+app.post('/api/ai/chatgpt/extract-file', optionalAuth, async (req: any, res: any) => {
+  try {
+    const { name, mimeType, base64Data } = req.body || {};
+    if (!name || typeof base64Data !== 'string' || !base64Data.trim()) {
+      return res.status(400).json({ error: 'File name and data are required.' });
+    }
+    const extracted = await extractChatAttachment({ name, mimeType, base64Data });
+    return res.json({ attachment: extracted });
+  } catch (err: any) {
+    console.warn('[AIChat ExtractFile] Failed:', err?.message || err);
+    return res.status(400).json({
+      error: err?.message || 'Could not read the uploaded file.',
+    });
+  }
+});
+
+app.post('/api/ai/chatgpt/stream', optionalAuth, async (req: any, res: any) => {
+  const { messages, personalization, webSearch } = req.body || {};
+  if (!Array.isArray(messages) || messages.length === 0) {
+    return res.status(400).json({ error: 'Conversation messages array is required.' });
+  }
+
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+
+  const abortController = new AbortController();
+  let streamClosed = false;
+  res.on('close', () => {
+    streamClosed = true;
+    if (!res.writableEnded) {
+      abortController.abort();
+    }
+  });
+
+  try {
+    await streamChatGPTResponse({
+      messages,
+      personalization: personalization || {},
+      webSearch: Boolean(webSearch),
+      signal: abortController.signal,
+      onEvent: (event) => {
+        if (!streamClosed && !res.writableEnded) {
+          res.write(`data: ${JSON.stringify(event)}\n\n`);
+        }
+      },
+    });
+    if (!streamClosed && !res.writableEnded) {
+      res.end();
+    }
+  } catch (err: any) {
+    console.error('[AIChat Stream] Fatal error:', err?.message || err);
+    if (!streamClosed && !res.writableEnded) {
+      res.write(
+        `data: ${JSON.stringify({
+          type: 'error',
+          statusCode: 500,
+          code: 'STREAM_FAILED',
+          message: err?.message || 'AI response stream interrupted.',
+        })}\n\n`
+      );
+      res.end();
+    }
+  }
+});
+
+app.post('/api/ai/chatgpt/title', optionalAuth, async (req: any, res: any) => {
+  try {
+    const { firstUserMessage, firstAssistantReply } = req.body || {};
+    const title = await generateConversationTitle({
+      firstUserMessage: String(firstUserMessage || ''),
+      firstAssistantReply: String(firstAssistantReply || ''),
+    });
+    return res.json({ title });
+  } catch {
+    return res.json({
+      title: String(req.body?.firstUserMessage || 'New conversation').slice(0, 48).trim() || 'New conversation',
+    });
   }
 });
 
@@ -3788,6 +3990,158 @@ Compare how different publishers report this story. Return JSON matching:
     });
   } catch (err: any) {
     return res.status(500).json({ error: err?.message || 'Story comparison failed' });
+  }
+});
+
+// ============================================================================
+// WEBSITE BUILDER X — AI CREATOR, INCREMENTAL EDITOR & REAL VERCEL PUBLISHING
+// ============================================================================
+app.post('/api/website-builder/generate', optionalAuth, async (req: any, res: any) => {
+  try {
+    const { prompt, frameworkPreference, assets } = req.body || {};
+    if (!prompt || typeof prompt !== 'string' || prompt.trim().length < 4) {
+      return res.status(400).json({
+        success: false,
+        error: 'Please provide a website description (at least 4 characters).',
+      });
+    }
+    const result = await generateWebsiteProject(ai, {
+      prompt,
+      frameworkPreference,
+      assets: Array.isArray(assets) ? assets : [],
+    });
+    return res.json({ success: true, ...result });
+  } catch (err: any) {
+    console.error('[WebsiteBuilderX] Generate endpoint error:', err);
+    return res.status(500).json({
+      success: false,
+      error: err?.message || 'Failed to generate website project.',
+    });
+  }
+});
+
+app.post('/api/website-builder/edit', optionalAuth, async (req: any, res: any) => {
+  try {
+    const { instruction, framework, files, assets, runtimeErrors } = req.body || {};
+    if (!instruction || typeof instruction !== 'string' || !instruction.trim()) {
+      return res.status(400).json({ success: false, error: 'Editing instruction is required.' });
+    }
+    if (!Array.isArray(files) || files.length === 0) {
+      return res.status(400).json({ success: false, error: 'Project files array is required.' });
+    }
+    const result = await editWebsiteProject(ai, {
+      instruction,
+      framework: framework === 'html' ? 'html' : 'react',
+      files,
+      assets: Array.isArray(assets) ? assets : [],
+      runtimeErrors: Array.isArray(runtimeErrors) ? runtimeErrors : [],
+    });
+    return res.json({ success: true, ...result });
+  } catch (err: any) {
+    console.error('[WebsiteBuilderX] Edit endpoint error:', err);
+    return res.status(500).json({
+      success: false,
+      error: err?.message || 'Failed to edit website files.',
+    });
+  }
+});
+
+app.post('/api/website-builder/validate', optionalAuth, (req: any, res: any) => {
+  try {
+    const { files, assets } = req.body || {};
+    const result = validateWebsiteProject(Array.isArray(files) ? files : [], Array.isArray(assets) ? assets : []);
+    return res.json({ success: true, ...result });
+  } catch (err: any) {
+    return res.status(500).json({
+      success: false,
+      valid: false,
+      errors: [{ path: 'project', message: err?.message || 'Validation failed.' }],
+      warnings: [],
+    });
+  }
+});
+
+app.get('/api/website-builder/vercel/status', optionalAuth, async (_req: any, res: any) => {
+  try {
+    const status = await getVercelConnectionStatus();
+    return res.json({ success: true, ...status });
+  } catch (err: any) {
+    return res.status(500).json({
+      success: false,
+      configured: false,
+      connected: false,
+      message: err?.message || 'Unable to check Vercel status.',
+    });
+  }
+});
+
+app.post('/api/website-builder/vercel/deploy', requireAuth, async (req: any, res: any) => {
+  try {
+    if (!req.user?.uid || req.user.role === 'guest') {
+      return res.status(401).json({
+        success: false,
+        error: 'Sign in with your ISHAI or Google account before publishing a live site to Vercel.',
+      });
+    }
+
+    const {
+      projectName,
+      projectSlug,
+      existingVercelProjectName,
+      framework,
+      files,
+      assets,
+      target,
+    } = req.body || {};
+
+    if (!projectName || !Array.isArray(files) || files.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: 'Project name and source files are required for deployment.',
+      });
+    }
+
+    const deployment = await deployProjectToVercel({
+      ownerUid: req.user.uid,
+      projectName: String(projectName).slice(0, 100),
+      projectSlug: String(projectSlug || projectName).slice(0, 64),
+      existingVercelProjectName: existingVercelProjectName ? String(existingVercelProjectName) : undefined,
+      framework: framework === 'html' ? 'html' : 'react',
+      files,
+      assets: Array.isArray(assets) ? assets : [],
+      target: target === 'preview' ? 'preview' : 'production',
+    });
+
+    return res.json({ success: true, deployment });
+  } catch (err: any) {
+    console.error('[WebsiteBuilderX] Vercel deploy error:', err);
+    return res.status(500).json({
+      success: false,
+      error: err?.message || 'Vercel deployment failed.',
+    });
+  }
+});
+
+app.get('/api/website-builder/vercel/deployments/:deploymentId', requireAuth, async (req: any, res: any) => {
+  try {
+    if (!req.user?.uid || req.user.role === 'guest') {
+      return res.status(401).json({
+        success: false,
+        error: 'Authentication required to view deployment logs.',
+      });
+    }
+    const deploymentId = String(req.params.deploymentId || '').trim();
+    if (!/^[a-zA-Z0-9_-]{6,120}$/.test(deploymentId)) {
+      return res.status(400).json({ success: false, error: 'Invalid deployment ID.' });
+    }
+    const status = await getVercelDeploymentStatus(deploymentId);
+    return res.json({ success: true, deployment: status });
+  } catch (err: any) {
+    console.error('[WebsiteBuilderX] Deployment status error:', err);
+    return res.status(500).json({
+      success: false,
+      error: err?.message || 'Failed to retrieve deployment status.',
+    });
   }
 });
 

@@ -79,6 +79,8 @@ import {
   Maximize,
   Minimize,
   QrCode,
+  MonitorSmartphone,
+  Layers,
 } from 'lucide-react';
 
 import {
@@ -97,6 +99,8 @@ import { VideoCreatorModal } from './components/VideoCreatorModal';
 import { PdfMasterModal } from './components/pdfMaster/PdfMasterModal';
 import { QrStudioModal } from './components/qrStudio/QrStudioModal';
 import { StudifyModal } from './components/studify/StudifyModal';
+import { DeviceConnectModal } from './components/deviceConnect/DeviceConnectModal';
+import { WebsiteBuilderModal } from './components/websiteBuilder/WebsiteBuilderModal';
 import { MusicPlayerModal } from './components/MusicPlayerModal';
 import { ResearchModal } from './components/ResearchModal';
 import { SmartPlannerModal } from './components/SmartPlannerModal';
@@ -144,16 +148,52 @@ import { SettingsModal } from './components/SettingsModal';
 import { StartupIntroVideo } from './components/StartupIntroVideo';
 import { UserSettings } from './types/ishaan';
 import { Settings as SettingsIcon } from 'lucide-react';
-import { auth } from './firebaseConfig';
-import { onAuthStateChanged } from 'firebase/auth';
+import { auth, persistenceReady } from './firebaseConfig';
+import { getRedirectResult, onIdTokenChanged } from 'firebase/auth';
+import {
+  buildUserProfileFromFirebaseUser,
+  consumePendingGoogleRedirect,
+  hasPendingGoogleRedirect,
+  mapFirebaseAuthError,
+} from './utils/firebaseAuthHelpers';
 
 const DEV_PASS = 'ishai14';
 const CONTACTS_KEY = 'Ishai_Contacts';
 const NOTES_KEY = 'Ishai_Notes';
 
 export default function App() {
-  // Authentication State
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  // Device Connect QR / pairing URL detection
+  const [deviceConnectInvite, setDeviceConnectInvite] = useState<{
+    code: string;
+    sessionId: string | null;
+    token: string | null;
+  } | null>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const code = params.get('dc_pair');
+      if (code && code.trim()) {
+        return {
+          code: code.trim(),
+          sessionId: params.get('dc_sid'),
+          token: params.get('dc_tok'),
+        };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  });
+
+  // Authentication State (auto-open mobile pairing workspace cleanly if launched via Device Connect QR URL or returning from Google Sign-In redirect)
+  const [isLoggedIn, setIsLoggedIn] = useState(() => {
+    try {
+      if (hasPendingGoogleRedirect()) return true;
+      const params = new URLSearchParams(window.location.search);
+      return !!params.get('dc_pair');
+    } catch {
+      return false;
+    }
+  });
   const [userMode, setUserMode] = useState<UserMode>('GUEST');
   const [passwordInput, setPasswordInput] = useState('');
   const [authError, setAuthError] = useState(false);
@@ -168,7 +208,7 @@ export default function App() {
     }
   });
 
-  // Startup Cinematic Video Intro Preference & State
+  // Startup Cinematic Video Intro Preference & State (skip splash video when opening via QR scan)
   const [startupIntroEnabled, setStartupIntroEnabled] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem('ishai_startup_intro_enabled');
@@ -180,6 +220,9 @@ export default function App() {
 
   const [showStartupIntro, setShowStartupIntro] = useState<boolean>(() => {
     try {
+      if (hasPendingGoogleRedirect()) return false;
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('dc_pair')) return false;
       const saved = localStorage.getItem('ishai_startup_intro_enabled');
       return saved !== null ? JSON.parse(saved) : true;
     } catch {
@@ -343,6 +386,8 @@ export default function App() {
     | 'PDF_MASTER'
     | 'QR_STUDIO'
     | 'STUDIFY'
+    | 'DEVICE_CONNECT'
+    | 'WEBSITE_BUILDER'
     | 'STUDY_GENIUS'
     | 'DATA_ANALYST'
     | 'WORKFLOW_AUTOMATOR'
@@ -380,7 +425,8 @@ export default function App() {
     | 'WEATHER'
     | 'HOLO_AI'
     | 'CITYVERSE'
-  >(null);
+  >(() => (deviceConnectInvite ? 'DEVICE_CONNECT' : null));
+  const returnToModalAfterAuthRef = useRef<'DEVICE_CONNECT' | 'WEBSITE_BUILDER' | 'AI_CORE' | null>(null);
 
   // Stealth & Screen Effects
   const [stealthMode, setStealthMode] = useState(false);
@@ -498,8 +544,10 @@ export default function App() {
   });
 
   const [authModalInitialMode, setAuthModalInitialMode] = useState<'signin' | 'signup' | 'settings'>('signin');
+  const [authModalInitialError, setAuthModalInitialError] = useState<string | null>(null);
 
   const handleAuthSuccess = (user: UserProfile, token: string) => {
+    setAuthModalInitialError(null);
     setCurrentUser(user);
     setAuthToken(token);
     try {
@@ -514,54 +562,141 @@ export default function App() {
 
   const handleSignOut = () => {
     soundEngine.playClick();
+    setAuthModalInitialError(null);
     setCurrentUser(null);
     setAuthToken('');
     localStorage.removeItem('ISHAI_User_Session_v1');
     localStorage.removeItem('ISHAI_Auth_Token_v1');
     localStorage.removeItem('SUPERAI_User_Session_v1');
     localStorage.removeItem('SUPERAI_Auth_Token_v1');
+    void auth.signOut().catch(() => {});
     writeLog('[AUTH] User signed out securely. Session invalidated.', 'SECURITY');
     setAuthModalInitialMode('signin');
     setActiveModal('AUTH_MODAL');
   };
 
-  // Real-time synchronization of Firebase Auth session across tabs and reloads
+  // Real-time synchronization of Firebase Auth session + Google redirect completion across reloads & tabs
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
-      if (fbUser) {
-        try {
-          let token = '';
-          try {
-            token = await fbUser.getIdToken();
-          } catch (tokenErr) {
-            console.warn('[App] Firebase token service not enabled, using offline session token.');
-            token = 'offline_token_' + fbUser.uid;
-          }
-          const now = new Date().toISOString();
-          const profile: UserProfile = {
-            uid: fbUser.uid,
-            fullName: fbUser.displayName || fbUser.email?.split('@')[0] || 'User',
-            email: fbUser.email || '',
-            role: 'user',
-            createdAt: fbUser.metadata?.creationTime ? new Date(fbUser.metadata.creationTime).toISOString() : now,
-            updatedAt: now,
-          };
-          setCurrentUser((prev) => {
-            if (prev && prev.uid === profile.uid && prev.email === profile.email) {
-              return prev;
-            }
-            return profile;
-          });
-          setAuthToken((prev) => (prev === token ? prev : token));
-          localStorage.setItem('ISHAI_User_Session_v1', JSON.stringify(profile));
+    let mounted = true;
+
+    const syncSignedInFirebaseUser = async (fbUser: import('firebase/auth').User) => {
+      let token = '';
+      try {
+        token = await fbUser.getIdToken();
+      } catch (tokenErr) {
+        console.warn('[App] Failed to fetch Firebase ID token:', tokenErr);
+      }
+      const profile = buildUserProfileFromFirebaseUser(fbUser);
+      if (!mounted) return;
+      setCurrentUser((prev) => {
+        if (
+          prev &&
+          prev.uid === profile.uid &&
+          prev.email === profile.email &&
+          prev.fullName === profile.fullName &&
+          prev.photoURL === profile.photoURL
+        ) {
+          return prev;
+        }
+        return profile;
+      });
+      if (token) {
+        setAuthToken((prev) => (prev === token ? prev : token));
+      }
+      try {
+        localStorage.setItem('ISHAI_User_Session_v1', JSON.stringify(profile));
+        localStorage.setItem('SUPERAI_User_Session_v1', JSON.stringify(profile));
+        if (token) {
           localStorage.setItem('ISHAI_Auth_Token_v1', token);
-          window.dispatchEvent(new CustomEvent('vault_updated', { detail: { userId: fbUser.uid } }));
-        } catch (e) {
-          console.warn('[App] Error syncing auth session:', e);
+          localStorage.setItem('SUPERAI_Auth_Token_v1', token);
+        }
+      } catch {}
+      window.dispatchEvent(new CustomEvent('vault_updated', { detail: { userId: fbUser.uid } }));
+    };
+
+    (async () => {
+      const redirectMeta = consumePendingGoogleRedirect();
+      if (redirectMeta.pending) {
+        if (!mounted) return;
+        setIsLoggedIn(true);
+        if (redirectMeta.userMode === 'DEV' || redirectMeta.userMode === 'GUEST') {
+          setUserMode(redirectMeta.userMode);
+        }
+        if (
+          redirectMeta.returnModal === 'DEVICE_CONNECT' ||
+          redirectMeta.returnModal === 'WEBSITE_BUILDER' ||
+          redirectMeta.returnModal === 'AI_CORE'
+        ) {
+          returnToModalAfterAuthRef.current = redirectMeta.returnModal;
         }
       }
+
+      try {
+        await persistenceReady;
+        const redirectResult = await getRedirectResult(auth);
+        if (redirectResult?.user && mounted) {
+          await syncSignedInFirebaseUser(redirectResult.user);
+          soundEngine.playSuccess();
+          setAuthModalInitialError(null);
+          if (returnToModalAfterAuthRef.current) {
+            const target = returnToModalAfterAuthRef.current;
+            returnToModalAfterAuthRef.current = null;
+            setActiveModal(target);
+          }
+          window.dispatchEvent(new CustomEvent('ishai_auth_redirect_success', { detail: { email: redirectResult.user.email } }));
+        }
+      } catch (err: any) {
+        if (!mounted) return;
+        const mapped = mapFirebaseAuthError(err);
+        console.error('[App] Google getRedirectResult failed:', {
+          code: mapped.code,
+          message: err?.message,
+          hostname: window.location.hostname,
+        });
+        soundEngine.playAlertBeep();
+        setIsLoggedIn(true);
+        setAuthModalInitialMode('signin');
+        setAuthModalInitialError(mapped.message);
+        setActiveModal('AUTH_MODAL');
+      }
+    })();
+
+    const unsubscribe = onIdTokenChanged(auth, async (fbUser) => {
+      if (!mounted) return;
+      if (fbUser) {
+        try {
+          await syncSignedInFirebaseUser(fbUser);
+        } catch (e) {
+          console.warn('[App] Error syncing Firebase auth session:', e);
+        }
+      } else {
+        try {
+          await auth.authStateReady();
+          if (!mounted || auth.currentUser) return;
+          const storedToken =
+            localStorage.getItem('ISHAI_Auth_Token_v1') ||
+            localStorage.getItem('SUPERAI_Auth_Token_v1') ||
+            '';
+          const isCustomNonFirebaseSession =
+            storedToken.startsWith('guest_token_') ||
+            storedToken === 'superai_master_token' ||
+            storedToken.startsWith('ishai_v1.');
+          if (!isCustomNonFirebaseSession && storedToken) {
+            setCurrentUser(null);
+            setAuthToken('');
+            localStorage.removeItem('ISHAI_User_Session_v1');
+            localStorage.removeItem('ISHAI_Auth_Token_v1');
+            localStorage.removeItem('SUPERAI_User_Session_v1');
+            localStorage.removeItem('SUPERAI_Auth_Token_v1');
+          }
+        } catch {}
+      }
     });
-    return () => unsubscribe();
+
+    return () => {
+      mounted = false;
+      unsubscribe();
+    };
   }, []);
 
   useEffect(() => {
@@ -949,6 +1084,24 @@ export default function App() {
     }
     writeLog('🎓 STUDIFY initialized. Question Paper Library, Student Workspace, Exam Predictor & Study Resources online.', 'INTELLIGENCE');
     setActiveModal('STUDIFY');
+  };
+
+  const f_device_connect = () => {
+    soundEngine.playClick();
+    if (!audioMuted) {
+      speakText('Device Connect initialized. Pair devices via QR code for encrypted sharing.', voiceGender);
+    }
+    writeLog('📲 Device Connect initialized. Encrypted QR pairing, multi-file transfer & quick share online.', 'NETWORK');
+    setActiveModal('DEVICE_CONNECT');
+  };
+
+  const f_website_builder = () => {
+    soundEngine.playClick();
+    if (!audioMuted) {
+      speakText('Website Builder X initialized. AI website studio and deployment engine online.', voiceGender);
+    }
+    writeLog('🌐 Website Builder X initialized. AI creator, split-screen preview, and Vercel publishing ready.', 'INTELLIGENCE');
+    setActiveModal('WEBSITE_BUILDER');
   };
 
   const f_study_genius = (tool: StudyToolType = 'upload') => {
@@ -1707,6 +1860,24 @@ export default function App() {
       lower === 'study workspace'
     ) {
       f_studify();
+    } else if (
+      lower === 'device connect' ||
+      lower === 'deviceconnect' ||
+      lower === 'pair phone' ||
+      lower === 'pair device' ||
+      lower === 'connect phone' ||
+      lower === 'send to phone' ||
+      lower === 'file transfer'
+    ) {
+      f_device_connect();
+    } else if (
+      lower === 'website builder' ||
+      lower === 'website builder x' ||
+      lower === 'web builder' ||
+      lower === 'build website' ||
+      lower === 'deploy website'
+    ) {
+      f_website_builder();
     } else if (lower === 'pdf' || lower === 'pdf maker') {
       f_doc_ppt_maker('pdf');
     } else if (lower === 'resume' || lower === 'cv' || lower === 'resume maker') {
@@ -1861,12 +2032,16 @@ export default function App() {
     f_whatif,
     f_gmail,
     f_voice_recorder,
-    f_studify
+    f_studify,
+    f_device_connect,
+    f_website_builder
   ]);
 
   // Tools manifest
   const tools = useMemo(() => [
+    { name: '🌐 WEBSITE BUILDER X', cmd: f_website_builder, icon: Layers },
     { name: '🎓 STUDIFY', cmd: f_studify, icon: GraduationCap },
+    { name: '📲 DEVICE CONNECT', cmd: f_device_connect, icon: MonitorSmartphone },
     { name: '📑 PDF MASTER', cmd: f_pdf_master, icon: FileText },
     { name: '📱 QR STUDIO', cmd: f_qr_studio, icon: QrCode },
     { name: '🎙️ VOICE RECORDER', cmd: f_voice_recorder, icon: Mic },
@@ -1941,7 +2116,7 @@ export default function App() {
     { name: '🛡️ ETHICAL HACKER', cmd: f_cyber, icon: ShieldAlert },
     { name: '💬 WHATSAPP', cmd: f_whatsapp, icon: MessageCircle },
     { name: '📞 VOICE CALL', cmd: () => f_voice_call('Friend', 'voice'), icon: PhoneCall },
-  ], [f_studify, f_pdf_master, f_qr_studio, f_cityverse, f_holo_ai, f_3d_lab, f_voice_recorder, f_gmail, f_space, f_ai_image_studio, f_ai, f_research, f_planner, f_ai_coder, f_image_creator, f_video_creator, f_ai_video_editor, f_music_player, f_doc_ppt_maker, f_study_genius, f_data_analyst, f_workflow_automator, f_focus_studio, f_universal_tv_remote, f_screen_companion, f_say, f_crack, f_contacts, f_wifi, f_clean, f_memory_vault, f_tasks, f_health, f_weather, f_news, f_ludo, f_hang, f_guess, f_boom, f_bat, f_matrix, f_reboot, f_clock, f_passgen, f_ip, f_note, f_scan, f_search, f_calc, f_ports, f_fire, f_whatif, f_game2, f_cpu, f_cal, f_reg, f_speed, f_loc, f_crypto, f_backup, f_empty, f_boost, f_stealth, f_stocks, f_audio, f_language_studio, f_maps, f_camera, f_lensx, f_cyber, f_whatsapp, f_voice_call]);
+  ], [f_website_builder, f_studify, f_device_connect, f_pdf_master, f_qr_studio, f_cityverse, f_holo_ai, f_3d_lab, f_voice_recorder, f_gmail, f_space, f_ai_image_studio, f_ai, f_research, f_planner, f_ai_coder, f_image_creator, f_video_creator, f_ai_video_editor, f_music_player, f_doc_ppt_maker, f_study_genius, f_data_analyst, f_workflow_automator, f_focus_studio, f_universal_tv_remote, f_screen_companion, f_say, f_crack, f_contacts, f_wifi, f_clean, f_memory_vault, f_tasks, f_health, f_weather, f_news, f_ludo, f_hang, f_guess, f_boom, f_bat, f_matrix, f_reboot, f_clock, f_passgen, f_ip, f_note, f_scan, f_search, f_calc, f_ports, f_fire, f_whatif, f_game2, f_cpu, f_cal, f_reg, f_speed, f_loc, f_crypto, f_backup, f_empty, f_boost, f_stealth, f_stocks, f_audio, f_language_studio, f_maps, f_camera, f_lensx, f_cyber, f_whatsapp, f_voice_call]);
 
 
   const onExecuteVoiceAction = useCallback((action: string, params: any) => {
@@ -2415,6 +2590,24 @@ export default function App() {
           </button>
 
           <button
+            onClick={() => f_device_connect()}
+            className="bg-sky-600 border border-sky-300 hover:bg-sky-500 text-white font-extrabold px-3 py-1 rounded text-[10px] sm:text-[11px] transition-all shadow-[0_0_14px_rgba(14,165,233,0.5)] flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+            title="Launch Device Connect - Encrypted Phone & Computer Pairing, File Transfer & Quick Share"
+          >
+            <MonitorSmartphone className="w-3.5 h-3.5" />
+            <span>DEVICE CONNECT</span>
+          </button>
+
+          <button
+            onClick={() => f_website_builder()}
+            className="bg-emerald-600 border border-emerald-300 hover:bg-emerald-500 text-white font-extrabold px-3 py-1 rounded text-[10px] sm:text-[11px] transition-all shadow-[0_0_14px_rgba(16,185,129,0.5)] flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+            title="Launch Website Builder X - AI Website Creator, Live IDE & Vercel Publishing"
+          >
+            <Layers className="w-3.5 h-3.5" />
+            <span>WEBSITE BUILDER X</span>
+          </button>
+
+          <button
             onClick={() => f_news()}
             className="bg-blue-950/90 border border-blue-400 hover:bg-blue-400 hover:text-black text-blue-300 font-bold px-2.5 py-0.5 rounded text-[10px] sm:text-[11px] transition-all shadow-[0_0_14px_rgba(59,130,246,0.4)] flex items-center gap-1 cursor-pointer"
             title="Launch SUPERAI NEWS 2.0 — Ultimate AI News Command Center"
@@ -2793,8 +2986,8 @@ export default function App() {
 
       {/* --- 41+ TOOLS GRID (RESPONSIVE PHONE & LAPTOP) --- */}
       <main className="z-10 flex-1 px-2.5 sm:px-4 py-2 sm:py-3 overflow-y-auto">
-        {/* Featured STUDIFY Dashboard Card */}
-        <div className="mb-3">
+        {/* Featured STUDIFY, Device Connect & Website Builder X Dashboard Tiles */}
+        <div className="mb-3 grid grid-cols-1 lg:grid-cols-3 gap-3">
           <button
             type="button"
             onClick={() => f_studify()}
@@ -2819,11 +3012,68 @@ export default function App() {
               </div>
             </div>
             <div className="flex items-center gap-3 shrink-0 font-sans">
-              <span className="text-[11px] text-slate-300 hidden md:inline">
-                PYQ Library · Student Workspace · Exam Predictor
-              </span>
               <span className="px-3.5 py-1.5 rounded-lg bg-indigo-600 group-hover:bg-indigo-500 text-white text-xs font-bold whitespace-nowrap">
                 Open Studify →
+              </span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => f_device_connect()}
+            className="w-full text-left rounded-xl border border-sky-500/40 bg-gradient-to-r from-sky-950/75 via-slate-900/90 to-cyan-950/60 hover:border-sky-400 p-3.5 sm:p-4 transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3 group shadow-[0_4px_20px_rgba(14,165,233,0.18)]"
+          >
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="w-11 h-11 rounded-xl bg-sky-600 border border-sky-400/60 text-white flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                <MonitorSmartphone className="w-6 h-6" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm sm:text-base font-extrabold tracking-wide text-white font-sans">
+                    DEVICE CONNECT
+                  </h3>
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-sky-300">
+                    Encrypted P2P
+                  </span>
+                </div>
+                <p className="text-xs text-slate-300 font-sans mt-0.5 truncate sm:whitespace-normal">
+                  Pair phone &amp; computer via QR code for file transfer and quick link sharing.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-3 shrink-0 font-sans">
+              <span className="px-3.5 py-1.5 rounded-lg bg-sky-600 group-hover:bg-sky-500 text-white text-xs font-bold whitespace-nowrap">
+                Open Device Connect →
+              </span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => f_website_builder()}
+            className="w-full text-left rounded-xl border border-emerald-500/40 bg-gradient-to-r from-emerald-950/75 via-slate-900/90 to-teal-950/60 hover:border-emerald-400 p-3.5 sm:p-4 transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3 group shadow-[0_4px_20px_rgba(16,185,129,0.18)]"
+          >
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="w-11 h-11 rounded-xl bg-emerald-600 border border-emerald-400/60 text-white flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                <Layers className="w-6 h-6" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm sm:text-base font-extrabold tracking-wide text-white font-sans">
+                    WEBSITE BUILDER X
+                  </h3>
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-emerald-300">
+                    AI + Vercel
+                  </span>
+                </div>
+                <p className="text-xs text-slate-300 font-sans mt-0.5 truncate sm:whitespace-normal">
+                  Prompt, inspect, edit live code, and publish real websites with Vercel.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-3 shrink-0 font-sans">
+              <span className="px-3.5 py-1.5 rounded-lg bg-emerald-600 group-hover:bg-emerald-500 text-white text-xs font-bold whitespace-nowrap">
+                Open Builder →
               </span>
             </div>
           </button>
@@ -3060,6 +3310,14 @@ export default function App() {
           onVocalize={(text) => {
             if (!audioMuted) speakText(text, voiceGender);
           }}
+          currentUser={currentUser}
+          authToken={authToken}
+          voiceGender={voiceGender}
+          onRequestAuth={(mode) => {
+            returnToModalAfterAuthRef.current = 'AI_CORE';
+            setAuthModalInitialMode(mode || 'signin');
+            setActiveModal('AUTH_MODAL');
+          }}
         />
       )}
 
@@ -3121,6 +3379,48 @@ export default function App() {
           currentUserId={currentUser?.uid || null}
           userEmail={currentUser?.email || null}
           userDisplayName={currentUser?.fullName || null}
+        />
+      )}
+
+      {/* ISHAI Device Connect Encrypted Pairing & Transfer Workspace */}
+      {activeModal === 'DEVICE_CONNECT' && (
+        <DeviceConnectModal
+          onClose={() => setActiveModal(null)}
+          currentUser={currentUser}
+          onRequestAuth={(mode) => {
+            returnToModalAfterAuthRef.current = 'DEVICE_CONNECT';
+            setAuthModalInitialMode(mode || 'signin');
+            setActiveModal('AUTH_MODAL');
+          }}
+          initialPairCode={deviceConnectInvite?.code || null}
+          initialSessionId={deviceConnectInvite?.sessionId || null}
+          initialPairToken={deviceConnectInvite?.token || null}
+          onClearInitialUrlParams={() => {
+            setDeviceConnectInvite(null);
+            try {
+              const url = new URL(window.location.href);
+              url.searchParams.delete('dc_pair');
+              url.searchParams.delete('dc_sid');
+              url.searchParams.delete('dc_tok');
+              window.history.replaceState({}, '', url.toString());
+            } catch {}
+          }}
+          onLog={writeLog}
+        />
+      )}
+
+      {/* ISHAI Website Builder X — AI Website Creator, Live IDE & Vercel Publishing */}
+      {activeModal === 'WEBSITE_BUILDER' && (
+        <WebsiteBuilderModal
+          onClose={() => setActiveModal(null)}
+          currentUser={currentUser}
+          authToken={authToken}
+          onRequestAuth={(mode) => {
+            returnToModalAfterAuthRef.current = 'WEBSITE_BUILDER';
+            setAuthModalInitialMode(mode || 'signin');
+            setActiveModal('AUTH_MODAL');
+          }}
+          onLog={writeLog}
         />
       )}
 
@@ -3258,10 +3558,22 @@ export default function App() {
       {/* SuperAI Firebase Authentication & Profile Settings Modal */}
       {activeModal === 'AUTH_MODAL' && (
         <FirebaseAuthModal
-          onClose={() => setActiveModal(null)}
+          onClose={() => {
+            setAuthModalInitialError(null);
+            if (returnToModalAfterAuthRef.current) {
+              const target = returnToModalAfterAuthRef.current;
+              returnToModalAfterAuthRef.current = null;
+              setActiveModal(target);
+            } else {
+              setActiveModal(null);
+            }
+          }}
           onAuthSuccess={handleAuthSuccess}
           onSignOut={handleSignOut}
           initialMode={authModalInitialMode}
+          initialError={authModalInitialError}
+          onClearInitialError={() => setAuthModalInitialError(null)}
+          redirectContext={{ userMode, returnModal: returnToModalAfterAuthRef.current }}
           onLog={writeLog}
         />
       )}

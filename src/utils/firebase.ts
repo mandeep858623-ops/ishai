@@ -1,14 +1,4 @@
-import { initializeApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
-import { getFirestore } from 'firebase/firestore';
-import { getStorage } from 'firebase/storage';
-import firebaseConfig from '../../firebase-applet-config.json';
+import app, { db, auth, storage, persistenceReady } from '../firebaseConfig';
 
-const app = initializeApp(firebaseConfig);
-
-// CRITICAL: Must use the specific firestoreDatabaseId from the config
-export const db = getFirestore(app, (firebaseConfig as any).firestoreDatabaseId);
-export const auth = getAuth(app);
-export const storage = getStorage(app);
-
+export { db, auth, storage, persistenceReady };
 export default app;
